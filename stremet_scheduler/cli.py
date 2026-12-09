@@ -5,6 +5,7 @@ from pathlib import Path
 
 from . import read_priority_plan, read_work_centers, schedule, Settings
 from .reports import daily_load, kpis, order_summary, work_center_summary
+from .timeline import timeline_html
 
 
 def main(argv=None):
@@ -26,9 +27,10 @@ def main(argv=None):
     daily_load(res).to_csv(out / "daily_load.csv", index=False)
     work_center_summary(res, plan).to_csv(out / "work_centers.csv")
     order_summary(res).to_csv(out / "orders.csv")
+    (out / "timeline.html").write_text(timeline_html(res, "Stremet machine timeline"), encoding="utf-8")
     for k, v in kpis(res).items():
         print(f"{k:24} {v}")
-    print(f"Wrote schedule.csv, daily_load.csv, work_centers.csv, orders.csv to {out}/")
+    print(f"Wrote schedule.csv, daily_load.csv, work_centers.csv, orders.csv, timeline.html to {out}/")
 
 
 if __name__ == "__main__":

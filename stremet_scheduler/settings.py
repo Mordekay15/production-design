@@ -20,3 +20,13 @@ class Settings:
     horizon_days: int = 180
     include_forecast: bool = False  # schedule "#" orders (not yet designed) too
     default_subcontract_days: int = 7
+    # Order of machine rows in the timeline, following the flow of work through the plant.
+    # Work centres not listed here are added after these, ordered by their typical routing step.
+    row_order: tuple[str, ...] = (
+        "LASERIT", "COMBI", "SBE6", "EMZ3610", "E5X", "E525", "A520", "A420",          # cutting & punching
+        "SÄRMISOT", "SÄRMPIEN", "EG6013AR", "LVDROBO", "ISOROBO", "BENDERIT",           # bending
+        "MANKELIT", "CFORMER", "PRÄSSIT",
+        "PURPKONE", "HIONTA", "RUMPU", "KIERT", "SEEVAUS", "SAHA", "MERK_1",           # finishing
+        "HOLKONE1", "PEMKONET", "PHITSAUS", "HITKONET",                                 # joining & welding
+        "KOKP_1", "KOKP_3", "TOIMISTO",                                                 # assembly & office
+    )

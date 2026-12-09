@@ -1,0 +1,48 @@
+"""Interactive machine timeline (one row per machine unit) as a self-contained HTML page.
+
+Times are local wall-clock times; they are passed to the browser as if they were UTC and
+always formatted in UTC there, so the page shows the same clock times in any time zone.
+"""
+import json
+from datetime import timedelta
+from pathlib import Path
+
+import pandas as pd
+
+from .scheduler import ScheduleResult
+
+_TEMPLATE = Path(__file__).with_name("assets") / "timeline.html"
+_NOT_MACHINES = {"subcontract", "no capacity", "-"}
+
+
+def _ms(t) -> int:
+    return int(pd.Timestamp(t).value // 1_000_000)
+
+
+def timeline_data(res: ScheduleResult) -> dict:
+    ops = res.operations
+    booked = ops[~ops.unit.isin(_NOT_MACHINES)]
+    horizon_end = (booked.finish.max() if len(booked) else res.settings.start) + timedelta(days=7)
+    # Rows follow the flow of work: the configured order first, then by typical routing step.
+    flow = booked.groupby("work_center").op.mean().to_dict()
+    rank = {c: i for i, c in enumerate(res.settings.row_order)}
+    names = res.work_centers.name.to_dict()
+    units, shifts = [], {}
+    for code in sorted(res.units, key=lambda c: (rank.get(c, len(rank)), flow.get(c, 999), c)):
+        for u in res.units[code]:
+            units.append(dict(id=u.name, wc=code, wc_name=str(names.get(code, code))))
+            shifts[u.name] = [[_ms(a), _ms(b)] for a, b in u.ivs if a < horizon_end]
+    jobs = [dict(u=r.unit, s=_ms(r.start), e=_ms(r.finish), o=str(r.order), op=int(r.op), h=round(float(r.hours), 2),
+                 wc=r.work_center, p=str(r.part_name or r.part or ""),
+                 pf=_ms(r.planned_finish) if pd.notna(r.planned_finish) else None,
+                 late=float(r.late_days or 0), fc=bool(r.forecast))
+            for r in booked.itertuples(index=False)]
+    # Subcontract steps are shown in the order path only, not as machine bars.
+    other = [dict(s=_ms(r.start), e=_ms(r.finish), o=str(r.order), op=int(r.op), wc=r.work_center)
+             for r in ops[ops.unit.isin({"subcontract"})].itertuples(index=False)]
+    return dict(now=_ms(res.settings.start), units=units, shifts=shifts, jobs=jobs, subcontract=other)
+
+
+def timeline_html(res: ScheduleResult, title: str = "Machine timeline") -> str:
+    data = json.dumps(timeline_data(res), separators=(",", ":")).replace("</", "<\\/")
+    return _TEMPLATE.read_text(encoding="utf-8").replace("__TITLE__", title).replace("__DATA__", data)

@@ -17,3 +17,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["stremet_scheduler"]
+
+[tool.setuptools.package-data]
+stremet_scheduler = ["assets/*.html"]

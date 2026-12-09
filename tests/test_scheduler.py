@@ -104,3 +104,16 @@ def test_reports_run_on_sample(wc, plan):
     assert k["orders"] == 3 and k["orders_past_due_now"] == 0
     load = daily_load(res, 5)
     assert load.load_pct.between(0, 100).all()
+
+
+def test_timeline_rows_follow_flow_and_include_all_jobs(wc, plan):
+    from stremet_scheduler.timeline import timeline_data, timeline_html
+    s = Settings(start=START, row_order=("LASER", "BRAKE"))
+    res = schedule(plan, wc, s)
+    data = timeline_data(res)
+    assert [u["wc"] for u in data["units"]][:3] == ["LASER", "LASER", "BRAKE"]
+    machine_ops = res.operations[~res.operations.unit.isin(["subcontract", "no capacity", "-"])]
+    assert len(data["jobs"]) == len(machine_ops)
+    assert {j["o"] for j in data["subcontract"]} == {"S1002"}
+    html = timeline_html(res)
+    assert "__DATA__" not in html and "S1001" in html

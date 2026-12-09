@@ -4,9 +4,11 @@ from datetime import datetime, time
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+import streamlit.components.v1 as components
 
 from stremet_scheduler import read_priority_plan, read_work_centers, schedule, Settings
 from stremet_scheduler.reports import daily_load, kpis, order_summary, work_center_summary
+from stremet_scheduler.timeline import timeline_html
 
 st.set_page_config(page_title="Stremet production scheduler", layout="wide")
 st.title("Stremet production scheduler")
@@ -36,10 +38,10 @@ def run(plan_bytes, plan_name, wc_bytes, wc_name, start, include_fc, n_days):
     plan, wc = read_priority_plan(pf), read_work_centers(wf)
     res = schedule(plan, wc, Settings(start=start, include_forecast=include_fc))
     return (res.operations, daily_load(res, n_days), work_center_summary(res, plan),
-            order_summary(res), kpis(res))
+            order_summary(res), kpis(res), timeline_html(res))
 
 
-ops, load, wcs, orders, k = run(plan_file.getvalue(), plan_file.name, wc_file.getvalue(), wc_file.name,
+ops, load, wcs, orders, k, timeline = run(plan_file.getvalue(), plan_file.name, wc_file.getvalue(), wc_file.name,
                                 datetime.combine(d, t), include_fc, n_days)
 
 c = st.columns(4)
@@ -49,8 +51,8 @@ c[1].metric("Already past due", k["orders_past_due_now"])
 c[2].metric("Median days late", f"{k['median_days_late']:.1f}")
 c[3].metric("All work done by", pd.Timestamp(k["all_work_done"]).strftime("%d.%m.%Y"))
 
-tab_load, tab_gantt, tab_wc, tab_late, tab_ops = st.tabs(
-    ["Machine load", "Machine timeline", "Work centers", "Late orders", "All operations"])
+tab_gantt, tab_load, tab_wc, tab_late, tab_ops = st.tabs(
+    ["Machine timeline", "Machine load", "Work centers", "Late orders", "All operations"])
 
 with tab_load:
     st.subheader("Daily load by work center")
@@ -64,19 +66,10 @@ with tab_load:
     st.caption("Dark = fully booked, white = idle. Idle cells next to dark rows show where work could move.")
 
 with tab_gantt:
-    st.subheader("Machine timeline")
-    centers = sorted(ops.loc[~ops.unit.isin(["subcontract", "no capacity", "-"]), "work_center"].unique())
-    default = [w for w in wcs.index[:3] if w in centers]
-    pick = st.multiselect("Work centers", centers, default=default)
-    g = ops[ops.work_center.isin(pick) & ~ops.unit.isin(["subcontract", "no capacity", "-"])].copy()
-    if len(g):
-        g["late"] = g.late_days.gt(0).map({True: "late", False: "on time"})
-        fig = px.timeline(g, x_start="start", x_end="finish", y="unit", color="late", hover_name="order",
-                          hover_data=["part_name", "op", "hours", "planned_finish"],
-                          color_discrete_map={"late": "#d62728", "on time": "#1f77b4"})
-        fig.update_yaxes(autorange="reversed", title="")
-        fig.update_layout(height=max(300, 40 * g.unit.nunique()), margin=dict(l=0, r=0, t=10, b=0))
-        st.plotly_chart(fig, use_container_width=True)
+    st.caption("One row per machine. Green = working time. Search an order number (or click a job) to "
+               "highlight its operations and the path through the machines. Drag to scroll, Ctrl+wheel to zoom.")
+    components.html(timeline, height=780, scrolling=False)
+    st.download_button("Download timeline (HTML)", timeline.encode(), "timeline.html", "text/html")
 
 with tab_wc:
     st.subheader("Backlog and when each work center is free")

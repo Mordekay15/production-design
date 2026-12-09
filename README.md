@@ -19,8 +19,21 @@ exports from **Monitor ERP**. It answers three questions every morning:
    - durations are divided by the availability factor (80% → ×1.25);
    - subcontract steps (`AH-…`) take Monitor's planned lead time;
    - `#` orders (not yet designed) reserve no capacity unless you tick *Also schedule '#' orders*.
-3. You get KPIs, a daily load heatmap per work center, a machine timeline (Gantt), the
-   backlog per work center and the list of late orders.
+3. You get KPIs, a **machine timeline**, a daily load heatmap per work center, the backlog per
+   work center and the list of late orders.
+
+### Machine timeline
+
+One row per machine unit, ordered along the flow of work (cutting → bending → finishing →
+joining → assembly). Working time is shaded green, each job shows `order/op (hours)`, late
+jobs have a red outline and a red line marks the schedule start.
+
+- **Search by order number** (or click a job): the order's operations turn orange, the rest
+  fade, and a line shows the path through the machines step by step.
+- Navigate with « ‹ date › », **Now**, drag to scroll, **−/+** or Ctrl+wheel to zoom, and
+  filter to one workstation.
+- The same view is saved as a standalone `out/timeline.html` by the command line, and can be
+  downloaded from the app, so it can be opened in any browser without Python.
 
 Not yet modelled: moving work between alternative machines, operator limits per shift,
 separate setup times, material/thickness constraints.
@@ -51,6 +64,7 @@ committed. Results are written to `out/` (also ignored).
 | `stremet_scheduler/calendar.py` | Machine units with shift calendars and bookings |
 | `stremet_scheduler/scheduler.py` | The late-first finite-capacity scheduler |
 | `stremet_scheduler/reports.py` | KPIs, daily load, backlog, late orders |
+| `stremet_scheduler/timeline.py`, `assets/timeline.html` | Interactive machine timeline |
 | `app.py` | Streamlit planner app |
 | `tests/` | Unit tests on small synthetic cases |
 

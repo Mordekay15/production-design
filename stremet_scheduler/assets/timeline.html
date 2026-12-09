@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>__TITLE__</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937; background: #fff; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; background: #fafafa; }
+  .bar button, .bar select, .bar input { font: inherit; height: 30px; border: 1px solid #d1d5db; background: #fff; border-radius: 4px; padding: 0 8px; }
+  .bar button { cursor: pointer; min-width: 30px; }
+  .bar button:hover { background: #f3f4f6; }
+  .search { display: flex; }
+  .search input { width: 200px; border-radius: 4px 0 0 4px; }
+  .search button { border-left: 0; border-radius: 0 4px 4px 0; }
+  .sep { width: 1px; height: 24px; background: #e5e7eb; margin: 0 4px; }
+  #info { margin-left: 8px; color: #374151; }
+  #info b { color: #c2410c; }
+  .legend { margin-left: auto; display: flex; gap: 12px; color: #6b7280; font-size: 12px; align-items: center; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -2px; margin-right: 4px; }
+  #hdr { position: relative; border-bottom: 1px solid #e5e7eb; }
+  #body { position: relative; overflow-y: auto; cursor: grab; }
+  #body.drag { cursor: grabbing; }
+  svg { display: block; user-select: none; }
+  .tick { fill: #374151; font-size: 12px; }
+  .day { fill: #6b7280; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .lbl { fill: #1f2937; font-size: 13px; }
+  .lbl2 { fill: #6b7280; font-size: 10px; }
+  .job text { fill: #fff; font-size: 11.5px; pointer-events: none; }
+  .job { cursor: pointer; }
+  #tip { position: absolute; display: none; pointer-events: none; background: #111827; color: #f9fafb; border-radius: 6px; padding: 8px 10px; font-size: 12px; line-height: 1.45; box-shadow: 0 4px 16px rgba(0,0,0,.25); z-index: 5; max-width: 320px; }
+  #tip .late { color: #fca5a5; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="wkB" title="Back one week">«</button>
+  <button id="dayB" title="Back one day">‹</button>
+  <input type="date" id="date">
+  <button id="dayF" title="Forward one day">›</button>
+  <button id="wkF" title="Forward one week">»</button>
+  <button id="today" title="Go to now">Now</button>
+  <span class="sep"></span>
+  <span class="search"><input id="q" list="orders" placeholder="Search by order number"><button id="qGo" title="Search">🔍</button></span>
+  <button id="qClear" title="Clear search">✕</button>
+  <datalist id="orders"></datalist>
+  <span class="sep"></span>
+  <select id="wc"><option value="">All workstations</option></select>
+  <span class="sep"></span>
+  <button id="zOut" title="Zoom out">−</button>
+  <button id="zIn" title="Zoom in">+</button>
+  <span id="info"></span>
+  <span class="legend">
+    <span><span class="sw" style="background:#b7ebb0"></span>working time</span>
+    <span><span class="sw" style="background:#3f4854"></span>job</span>
+    <span><span class="sw" style="background:#3f4854;outline:2px solid #dc2626;outline-offset:-2px"></span>late</span>
+    <span><span class="sw" style="background:#ff7a1a"></span>searched order</span>
+  </span>
+</div>
+<div id="hdr"><svg id="hsvg" height="46"></svg></div>
+<div id="body"><svg id="bsvg"></svg><div id="tip"></div></div>
+<script>
+const D = __DATA__;
+const NS = "http://www.w3.org/2000/svg";
+const H = 3600e3, DAY = 24 * H, LABEL_W = 190, ROW = 44;
+const ZOOMS = [2, 4, 8, 12, 18, 30, 48, 80, 140];   // px per hour
+let zi = 5, pxh = ZOOMS[zi];
+let viewStart = D.now - 6 * H, wcFilter = "", hit = null;
+
+const $ = (id) => document.getElementById(id);
+const hsvg = $("hsvg"), bsvg = $("bsvg"), body = $("body"), tip = $("tip");
+const pad = (n) => String(n).padStart(2, "0");
+const WD = ["SUN","MON","TUE","WED","THU","FRI","SAT"], MO = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+const fmtT = (ms) => { const d = new Date(ms); return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; };
+const fmtD = (ms) => { const d = new Date(ms); return `${d.getUTCDate()}.${d.getUTCMonth() + 1}.${d.getUTCFullYear()}`; };
+const fmtDT = (ms) => `${fmtD(ms)} ${fmtT(ms)}`;
+const dayLabel = (ms) => { const d = new Date(ms); return `${WD[d.getUTCDay()]} ${d.getUTCDate()} ${MO[d.getUTCMonth()]}`; };
+function el(tag, attrs, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// ----- data indexes
+const byUnit = {}; D.jobs.forEach((j, i) => { j.i = i; (byUnit[j.u] ||= []).push(j); });
+const byOrder = {}; D.jobs.forEach((j) => (byOrder[j.o] ||= []).push(j));
+const subByOrder = {}; D.subcontract.forEach((j) => (subByOrder[j.o] ||= []).push(j));
+const orders = Object.keys(byOrder).sort();
+const dl = $("orders"); orders.forEach((o) => { const op = document.createElement("option"); op.value = o; dl.appendChild(op); });
+const wcs = []; D.units.forEach((u) => { if (!wcs.find((w) => w.wc === u.wc)) wcs.push(u); });
+wcs.forEach((u) => { const op = document.createElement("option"); op.value = u.wc; op.textContent = `${u.wc} – ${u.wc_name}`; $("wc").appendChild(op); });
+
+const rows = () => D.units.filter((u) => !wcFilter || u.wc === wcFilter);
+const width = () => Math.max(400, body.clientWidth);
+const x = (ms) => LABEL_W + (ms - viewStart) / H * pxh;
+
+function tickStep() {
+  const steps = [1/6, 0.5, 1, 2, 4, 6, 12, 24, 48];
+  return steps.find((s) => s * pxh >= 64) || 48;
+}
+
+function drawHeader() {
+  const W = width(); hsvg.setAttribute("width", W); hsvg.replaceChildren();
+  const viewEnd = viewStart + (W - LABEL_W) / pxh * H;
+  const step = tickStep() * H;
+  for (let t = Math.ceil(viewStart / step) * step; t < viewEnd; t += step) {
+    el("line", { x1: x(t), x2: x(t), y1: 30, y2: 46, stroke: "#e5e7eb" }, hsvg);
+    if (x(t) > LABEL_W + 16) el("text", { x: x(t), y: 40, class: "tick", "text-anchor": "middle" }, hsvg, step >= DAY ? dayLabel(t) : fmtT(t));
+  }
+  if (step < DAY) for (let t = Math.floor(viewStart / DAY) * DAY; t < viewEnd; t += DAY) {
+    const xx = Math.max(LABEL_W + 4, x(t));
+    el("text", { x: xx, y: 18, class: "day" }, hsvg, dayLabel(t));
+    if (x(t) > LABEL_W) el("line", { x1: x(t), x2: x(t), y1: 4, y2: 46, stroke: "#d1d5db" }, hsvg);
+  }
+  el("rect", { x: 0, y: 0, width: LABEL_W, height: 46, fill: "#fff" }, hsvg);
+  const sel = wcs.find((w) => w.wc === wcFilter);
+  el("text", { x: 10, y: 30, class: "lbl" }, hsvg, sel ? sel.wc_name : "All workstations");
+}
+
+function drawBody() {
+  const W = width(), R = rows(), viewEnd = viewStart + (W - LABEL_W) / pxh * H;
+  bsvg.setAttribute("width", W); bsvg.setAttribute("height", R.length * ROW); bsvg.replaceChildren();
+  const rowIndex = {}; R.forEach((u, i) => (rowIndex[u.id] = i));
+  const step = tickStep() * H;
+  R.forEach((u, i) => {
+    const y = i * ROW;
+    el("rect", { x: LABEL_W, y: y + 2, width: W - LABEL_W, height: ROW - 4, fill: "#f3f4f6" }, bsvg);
+    for (const [a, b] of D.shifts[u.id] || []) {
+      if (b < viewStart || a > viewEnd) continue;
+      const x0 = Math.max(LABEL_W, x(a)), x1 = Math.min(W, x(b));
+      el("rect", { x: x0, y: y + 2, width: Math.max(0, x1 - x0), height: ROW - 4, fill: "#b7ebb0" }, bsvg);
+    }
+  });
+  for (let t = Math.ceil(viewStart / step) * step; t < viewEnd; t += step)
+    el("line", { x1: x(t), x2: x(t), y1: 0, y2: R.length * ROW, stroke: t % DAY === 0 ? "#c7cbd1" : "rgba(0,0,0,.05)" }, bsvg);
+  const hitSet = hit ? new Set(byOrder[hit].map((j) => j.i)) : null;
+  R.forEach((u, i) => {
+    const y = i * ROW;
+    for (const j of byUnit[u.id] || []) {
+      if (j.e < viewStart || j.s > viewEnd) continue;
+      const x0 = Math.max(LABEL_W, x(j.s)), x1 = Math.min(W + 4, x(j.e)), w = Math.max(2, x1 - x0);
+      const on = hitSet && hitSet.has(j.i);
+      const g = el("g", { class: "job", "data-i": j.i, opacity: hitSet && !on ? 0.35 : 1 }, bsvg);
+      el("rect", { x: x0 + 0.5, y: y + 7, width: Math.max(1, w - 1), height: ROW - 14, rx: 3,
+                   fill: on ? "#ff7a1a" : (j.fc ? "#8a94a3" : "#3f4854"),
+                   stroke: on ? "#c2410c" : (j.late > 0 ? "#dc2626" : "none"), "stroke-width": on || j.late > 0 ? 2 : 0 }, g);
+      const label = `${j.o}/${j.op} (${j.h.toFixed(2)}h)`, room = Math.floor((w - 10) / 6.6);
+      if (room >= 3) el("text", { x: x0 + 6, y: y + ROW / 2 + 4 }, g, label.length > room ? label.slice(0, room - 1) + "…" : label);
+    }
+  });
+  if (hit) {  // routing path: end of each step to the start of the next one
+    const steps = byOrder[hit].filter((j) => rowIndex[j.u] != null).sort((a, b) => a.op - b.op || a.s - b.s);
+    for (let k = 0; k + 1 < steps.length; k++) {
+      const a = steps[k], b = steps[k + 1];
+      if (b.op === a.op) continue;
+      const nxt = steps.filter((s) => s.op === b.op);
+      for (const c of nxt) {
+        const xa = x(a.e), ya = rowIndex[a.u] * ROW + ROW / 2, xb = x(c.s), yb = rowIndex[c.u] * ROW + ROW / 2;
+        const dx = Math.max(30, Math.abs(xb - xa) / 2);
+        el("path", { d: `M${xa},${ya} C${xa + dx},${ya} ${xb - dx},${yb} ${xb},${yb}`, fill: "none", stroke: "#9f1239", "stroke-width": 2.2 }, bsvg);
+      }
+      k += nxt.length - 1;
+    }
+  }
+  if (D.now >= viewStart && D.now <= viewEnd) el("line", { x1: x(D.now), x2: x(D.now), y1: 0, y2: R.length * ROW, stroke: "#ef4444", "stroke-width": 1.5 }, bsvg);
+  el("rect", { x: 0, y: 0, width: LABEL_W, height: R.length * ROW, fill: "#fff" }, bsvg);
+  el("line", { x1: LABEL_W, x2: LABEL_W, y1: 0, y2: R.length * ROW, stroke: "#e5e7eb" }, bsvg);
+  R.forEach((u, i) => {
+    const y = i * ROW, hasHit = hit && (byUnit[u.id] || []).some((j) => j.o === hit);
+    el("text", { x: 10, y: y + 20, class: "lbl", "font-weight": hasHit ? 700 : 400 }, bsvg, u.id);
+    el("text", { x: 10, y: y + 34, class: "lbl2" }, bsvg, u.wc_name.length > 30 ? u.wc_name.slice(0, 29) + "…" : u.wc_name);
+  });
+}
+
+function draw() { $("date").value = new Date(viewStart).toISOString().slice(0, 10); drawHeader(); drawBody(); }
+
+// ----- navigation
+const shift = (ms) => { viewStart += ms; draw(); };
+$("dayB").onclick = () => shift(-DAY); $("dayF").onclick = () => shift(DAY);
+$("wkB").onclick = () => shift(-7 * DAY); $("wkF").onclick = () => shift(7 * DAY);
+$("today").onclick = () => { viewStart = D.now - 6 * H; draw(); };
+$("date").onchange = (e) => { const t = Date.parse(e.target.value + "T00:00:00Z"); if (!isNaN(t)) { viewStart = t; draw(); } };
+$("wc").onchange = (e) => { wcFilter = e.target.value; draw(); };
+function zoom(dir, anchorX) {
+  const nz = Math.min(ZOOMS.length - 1, Math.max(0, zi + dir)); if (nz === zi) return;
+  const ax = anchorX ?? (LABEL_W + (width() - LABEL_W) / 2), t = viewStart + (ax - LABEL_W) / pxh * H;
+  zi = nz; pxh = ZOOMS[zi]; viewStart = t - (ax - LABEL_W) / pxh * H; draw();
+}
+$("zIn").onclick = () => zoom(1); $("zOut").onclick = () => zoom(-1);
+body.addEventListener("wheel", (e) => {
+  if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1 : -1, e.offsetX); }
+  else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); shift(((e.deltaX || e.deltaY) / pxh) * H); }
+}, { passive: false });
+let drag = null;
+body.addEventListener("mousedown", (e) => { drag = { x: e.clientX, v: viewStart, moved: false }; body.classList.add("drag"); });
+window.addEventListener("mousemove", (e) => {
+  if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) drag.moved = true;
+  viewStart = drag.v - dx / pxh * H; draw();
+});
+window.addEventListener("mouseup", () => { body.classList.remove("drag"); setTimeout(() => (drag = null), 0); });
+
+// ----- search
+function search(q) {
+  q = (q || "").trim(); if (!q) return clearSearch();
+  const o = byOrder[q] ? q : orders.find((x) => x.toLowerCase().startsWith(q.toLowerCase())) || orders.find((x) => x.toLowerCase().includes(q.toLowerCase()));
+  if (!o) { hit = null; $("info").textContent = `No scheduled operations for "${q}".`; draw(); return; }
+  hit = o; $("q").value = o;
+  const js = byOrder[o], first = Math.min(...js.map((j) => j.s)), last = Math.max(...js.map((j) => j.e)), subs = subByOrder[o] || [];
+  const due = Math.max(...js.map((j) => j.pf || 0)), late = Math.max(...js.map((j) => j.late));
+  if (wcFilter && !js.some((j) => j.wc === wcFilter)) { wcFilter = ""; $("wc").value = ""; }
+  viewStart = first - 2 * H;
+  const span = (last - first) / H, fit = ZOOMS.filter((z) => span * z <= (width() - LABEL_W) * 0.85);
+  if (fit.length) { zi = ZOOMS.indexOf(fit[fit.length - 1]); pxh = ZOOMS[zi]; }
+  $("info").replaceChildren();
+  const b = document.createElement("b"); b.textContent = o; $("info").append("Order ", b,
+    `: ${js.length} operation${js.length > 1 ? "s" : ""}${subs.length ? ` + ${subs.length} at partner` : ""}, ${fmtDT(first)} → ${fmtDT(Math.max(last, ...subs.map((s) => s.e)))}`,
+    due ? ` · planned finish ${fmtD(due)}` : "", late > 0 ? ` · ${late.toFixed(1)} days late` : " · on time");
+  draw();
+  const R = rows(), idx = R.findIndex((u) => js.some((j) => j.u === u.id));
+  if (idx >= 0) body.scrollTop = Math.max(0, idx * ROW - ROW);
+}
+function clearSearch() { hit = null; $("q").value = ""; $("info").textContent = ""; draw(); }
+$("qGo").onclick = () => search($("q").value);
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter") search(e.target.value); });
+$("q").addEventListener("change", (e) => { if (byOrder[e.target.value]) search(e.target.value); });
+$("qClear").onclick = clearSearch;
+
+// ----- tooltip and click-to-search
+bsvg.addEventListener("mousemove", (e) => {
+  const g = e.target.closest(".job"); if (!g || (drag && drag.moved)) { tip.style.display = "none"; return; }
+  const j = D.jobs[+g.dataset.i], r = body.getBoundingClientRect();
+  tip.replaceChildren();
+  const line = (t, cls) => { const d = document.createElement("div"); d.textContent = t; if (cls) d.className = cls; tip.appendChild(d); };
+  line(`${j.o} / op ${j.op}  ·  ${j.h.toFixed(2)} h`); if (j.p) line(j.p);
+  line(`${j.u}`); line(`${fmtDT(j.s)} → ${fmtDT(j.e)}`);
+  if (j.pf) line(`Planned finish ${fmtD(j.pf)}`); if (j.late > 0) line(`${j.late.toFixed(1)} days late`, "late");
+  if (j.fc) line("Forecast order (not designed yet)");
+  tip.style.display = "block";
+  let lx = e.clientX - r.left + 14, ly = e.clientY - r.top + body.scrollTop + 14;
+  if (lx + 300 > r.width) lx -= 330;
+  tip.style.left = lx + "px"; tip.style.top = ly + "px";
+});
+bsvg.addEventListener("mouseleave", () => (tip.style.display = "none"));
+bsvg.addEventListener("click", (e) => { const g = e.target.closest(".job"); if (g && !(drag && drag.moved)) search(D.jobs[+g.dataset.i].o); });
+
+function fitHeight() { body.style.maxHeight = (window.innerHeight - body.getBoundingClientRect().top - 4) + "px"; }
+window.addEventListener("resize", () => { fitHeight(); draw(); });
+fitHeight(); draw();
+</script>
+</body>
+</html>
