@@ -30,6 +30,27 @@
   .job { cursor: pointer; }
   #tip { position: absolute; display: none; pointer-events: none; background: #111827; color: #f9fafb; border-radius: 6px; padding: 8px 10px; font-size: 12px; line-height: 1.45; box-shadow: 0 4px 16px rgba(0,0,0,.25); z-index: 5; max-width: 320px; }
   #tip .late { color: #fca5a5; }
+  #tip .hint { color: #9ca3af; font-style: italic; }
+  #wrap { position: relative; }
+  #panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(600px, 92vw); background: #fff; border-left: 1px solid #d1d5db;
+           box-shadow: -8px 0 24px rgba(0,0,0,.12); overflow-y: auto; z-index: 6; padding: 14px 16px 24px; }
+  #panel[hidden] { display: none; }
+  #panel h2 { margin: 0 0 4px; font-size: 18px; }
+  #panel .sum { color: #4b5563; margin-bottom: 12px; }
+  #panel .x { position: absolute; top: 10px; right: 12px; border: 1px solid #d1d5db; background: #fff; border-radius: 4px; width: 28px; height: 28px; cursor: pointer; }
+  .sub { border: 1px solid #e5e7eb; border-radius: 6px; margin: 10px 0; overflow: hidden; }
+  .sub.on { border-color: #ff7a1a; box-shadow: 0 0 0 1px #ff7a1a; }
+  .sub .hd { background: #f9fafb; padding: 8px 10px; cursor: pointer; }
+  .sub .hd b { font-size: 13.5px; }
+  .sub .hd .pn { color: #4b5563; font-size: 12px; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; margin-left: 6px; vertical-align: 1px; }
+  .badge.late { background: #fee2e2; color: #b91c1c; } .badge.ok { background: #dcfce7; color: #166534; } .badge.fc { background: #e5e7eb; color: #374151; }
+  .sub table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .sub th, .sub td { text-align: left; padding: 4px 8px; border-top: 1px solid #f3f4f6; white-space: nowrap; }
+  .sub th { color: #6b7280; font-weight: 600; }
+  .sub td.n { text-align: right; }
+  .sub tr.go { cursor: pointer; } .sub tr.go:hover td { background: #fff7ed; }
+  .sub tr.lt td.f { color: #b91c1c; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -41,7 +62,7 @@
   <button id="wkF" title="Forward one week">»</button>
   <button id="today" title="Go to now">Now</button>
   <span class="sep"></span>
-  <span class="search"><input id="q" list="orders" placeholder="Search by order number"><button id="qGo" title="Search">🔍</button></span>
+  <span class="search"><input id="q" list="orders" placeholder="Order number, e.g. M22997"><button id="qGo" title="Search">🔍</button></span>
   <button id="qClear" title="Clear search">✕</button>
   <datalist id="orders"></datalist>
   <span class="sep"></span>
@@ -58,14 +79,14 @@
   </span>
 </div>
 <div id="hdr"><svg id="hsvg" height="46"></svg></div>
-<div id="body"><svg id="bsvg"></svg><div id="tip"></div></div>
+<div id="wrap"><div id="body"><svg id="bsvg"></svg><div id="tip"></div></div><aside id="panel" hidden></aside></div>
 <script>
 const D = __DATA__;
 const NS = "http://www.w3.org/2000/svg";
 const H = 3600e3, DAY = 24 * H, LABEL_W = 190, ROW = 44;
-const ZOOMS = [2, 4, 8, 12, 18, 30, 48, 80, 140];   // px per hour
+const ZOOMS = [2, 4, 8, 12, 18, 30, 48, 80, 140, 240, 420, 720, 1200];   // px per hour (1200 = 20 px per minute)
 let zi = 5, pxh = ZOOMS[zi];
-let viewStart = D.now - 6 * H, wcFilter = "", hit = null;
+let viewStart = D.now - 6 * H, wcFilter = "", hit = null, focus = null;  // hit: Set of sub-orders
 
 const $ = (id) => document.getElementById(id);
 const hsvg = $("hsvg"), bsvg = $("bsvg"), body = $("body"), tip = $("tip");
@@ -74,6 +95,7 @@ const WD = ["SUN","MON","TUE","WED","THU","FRI","SAT"], MO = ["JAN","FEB","MAR",
 const fmtT = (ms) => { const d = new Date(ms); return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; };
 const fmtD = (ms) => { const d = new Date(ms); return `${d.getUTCDate()}.${d.getUTCMonth() + 1}.${d.getUTCFullYear()}`; };
 const fmtDT = (ms) => `${fmtD(ms)} ${fmtT(ms)}`;
+const fmtS = (ms) => { const d = new Date(ms); return `${d.getUTCDate()}.${d.getUTCMonth() + 1}. ${fmtT(ms)}`; };
 const dayLabel = (ms) => { const d = new Date(ms); return `${WD[d.getUTCDay()]} ${d.getUTCDate()} ${MO[d.getUTCMonth()]}`; };
 function el(tag, attrs, parent, text) {
   const e = document.createElementNS(NS, tag);
@@ -97,7 +119,7 @@ const width = () => Math.max(400, body.clientWidth);
 const x = (ms) => LABEL_W + (ms - viewStart) / H * pxh;
 
 function tickStep() {
-  const steps = [1/6, 0.5, 1, 2, 4, 6, 12, 24, 48];
+  const steps = [1/60, 2/60, 5/60, 1/6, 0.25, 0.5, 1, 2, 4, 6, 12, 24, 48];
   return steps.find((s) => s * pxh >= 64) || 48;
 }
 
@@ -135,7 +157,7 @@ function drawBody() {
   });
   for (let t = Math.ceil(viewStart / step) * step; t < viewEnd; t += step)
     el("line", { x1: x(t), x2: x(t), y1: 0, y2: R.length * ROW, stroke: t % DAY === 0 ? "#c7cbd1" : "rgba(0,0,0,.05)" }, bsvg);
-  const hitSet = hit ? new Set(byOrder[hit].map((j) => j.i)) : null;
+  const hitSet = hit ? new Set([...hit].flatMap((o) => (byOrder[o] || []).map((j) => j.i))) : null;
   R.forEach((u, i) => {
     const y = i * ROW;
     for (const j of byUnit[u.id] || []) {
@@ -152,6 +174,7 @@ function drawBody() {
         el("rect", { x: x0 + 0.5, y: y + 7, width: Math.max(1, w - 1), height: ROW - 14, rx: 3, fill,
                      stroke: on ? "#c2410c" : (j.late > 0 ? "#dc2626" : "none"), "stroke-width": on || j.late > 0 ? 2 : 0 }, g);
         if (!best || w > best[1] - best[0] + 40) best = [x0, x0 + w];
+        if (focus === j.i) el("rect", { x: x0 - 2, y: y + 4, width: w + 3, height: ROW - 8, rx: 4, fill: "none", stroke: "#111827", "stroke-width": 2, "stroke-dasharray": "4 2" }, g);
       }
       if (best) {
         const w = best[1] - best[0], label = `${j.o}/${j.op} (${j.h.toFixed(2)}h)`, room = Math.floor((w - 10) / 6.6);
@@ -160,7 +183,8 @@ function drawBody() {
     }
   });
   if (hit) {  // routing path: end of each step to the start of the next one
-    const steps = byOrder[hit].filter((j) => rowIndex[j.u] != null).sort((a, b) => a.op - b.op || a.s - b.s);
+    for (const ho of hit) {
+    const steps = (byOrder[ho] || []).filter((j) => rowIndex[j.u] != null).sort((a, b) => a.op - b.op || a.s - b.s);
     for (let k = 0; k + 1 < steps.length; k++) {
       const a = steps[k], b = steps[k + 1];
       if (b.op === a.op) continue;
@@ -172,12 +196,13 @@ function drawBody() {
       }
       k += nxt.length - 1;
     }
+    }
   }
   if (D.now >= viewStart && D.now <= viewEnd) el("line", { x1: x(D.now), x2: x(D.now), y1: 0, y2: R.length * ROW, stroke: "#ef4444", "stroke-width": 1.5 }, bsvg);
   el("rect", { x: 0, y: 0, width: LABEL_W, height: R.length * ROW, fill: "#fff" }, bsvg);
   el("line", { x1: LABEL_W, x2: LABEL_W, y1: 0, y2: R.length * ROW, stroke: "#e5e7eb" }, bsvg);
   R.forEach((u, i) => {
-    const y = i * ROW, hasHit = hit && (byUnit[u.id] || []).some((j) => j.o === hit);
+    const y = i * ROW, hasHit = hit && (byUnit[u.id] || []).some((j) => hit.has(j.o));
     el("text", { x: 10, y: y + 20, class: "lbl", "font-weight": hasHit ? 700 : 400 }, bsvg, u.id);
     el("text", { x: 10, y: y + 34, class: "lbl2" }, bsvg, u.wc_name.length > 30 ? u.wc_name.slice(0, 29) + "…" : u.wc_name);
   });
@@ -210,31 +235,85 @@ window.addEventListener("mousemove", (e) => {
 });
 window.addEventListener("mouseup", () => { body.classList.remove("drag"); setTimeout(() => (drag = null), 0); });
 
-// ----- search
-function search(q) {
-  q = (q || "").trim(); if (!q) return clearSearch();
-  const o = byOrder[q] ? q : orders.find((x) => x.toLowerCase().startsWith(q.toLowerCase())) || orders.find((x) => x.toLowerCase().includes(q.toLowerCase()));
-  if (!o) { hit = null; $("info").textContent = `No scheduled operations for "${q}".`; draw(); return; }
-  hit = o; $("q").value = o;
-  const js = byOrder[o], first = Math.min(...js.map((j) => j.s)), last = Math.max(...js.map((j) => j.e)), subs = subByOrder[o] || [];
-  const due = Math.max(...js.map((j) => j.pf || 0)), late = Math.max(...js.map((j) => j.late));
-  if (wcFilter && !js.some((j) => j.wc === wcFilter)) { wcFilter = ""; $("wc").value = ""; }
-  viewStart = first - 2 * H;
-  const span = (last - first) / H, fit = ZOOMS.filter((z) => span * z <= (width() - LABEL_W) * 0.85);
-  if (fit.length) { zi = ZOOMS.indexOf(fit[fit.length - 1]); pxh = ZOOMS[zi]; }
-  $("info").replaceChildren();
-  const b = document.createElement("b"); b.textContent = o; $("info").append("Order ", b,
-    `: ${js.length} operation${js.length > 1 ? "s" : ""}${subs.length ? ` + ${subs.length} at partner` : ""}, ${fmtDT(first)} → ${fmtDT(Math.max(last, ...subs.map((s) => s.e)))}`,
-    due ? ` · planned finish ${fmtD(due)}` : "", late > 0 ? ` · ${late.toFixed(1)} days late` : " · on time");
-  draw();
-  const R = rows(), idx = R.findIndex((u) => js.some((j) => j.u === u.id));
-  if (idx >= 0) body.scrollTop = Math.max(0, idx * ROW - ROW);
+// ----- search and order panel
+const baseOf = (o) => { const m = /^(.+)-\d+$/.exec(o); return m ? m[1] : o; };
+const allNames = [...new Set([...orders, ...Object.keys(D.orders)])].sort();
+allNames.forEach((o) => { if (!byOrder[o]) { const op = document.createElement("option"); op.value = o; dl.appendChild(op); } });
+function resolve(q) {
+  const lq = q.toLowerCase();
+  if (D.orders[q]) return { base: q, subs: new Set(D.orders[q].map((r) => r.o)) };
+  if (byOrder[q] || D.orders[baseOf(q)]?.some((r) => r.o === q)) return { base: baseOf(q), subs: new Set([q]) };
+  const m = allNames.find((x) => x.toLowerCase().startsWith(lq)) || allNames.find((x) => x.toLowerCase().includes(lq));
+  return m ? resolve(m) : null;
 }
-function clearSearch() { hit = null; $("q").value = ""; $("info").textContent = ""; draw(); }
+function showJobs(subs, scroll = true) {
+  const js = [...subs].flatMap((o) => byOrder[o] || []);
+  if (!js.length) return;
+  if (wcFilter && !js.some((j) => j.wc === wcFilter)) { wcFilter = ""; $("wc").value = ""; }
+  const first = Math.min(...js.map((j) => j.s)), last = Math.max(...js.map((j) => j.e));
+  const span = Math.max(1, (last - first) / H), fit = ZOOMS.filter((z) => span * z <= (width() - LABEL_W) * 0.85);
+  zi = fit.length ? ZOOMS.indexOf(fit[fit.length - 1]) : 0; pxh = ZOOMS[zi];
+  viewStart = first - Math.min(2 * H, 60 / pxh * H);
+  draw();
+  if (scroll) { const R = rows(), idx = R.findIndex((u) => js.some((j) => j.u === u.id)); if (idx >= 0) body.scrollTop = Math.max(0, idx * ROW - ROW); }
+}
+function search(q, opts = {}) {
+  q = (q || "").trim(); if (!q) return clearSearch();
+  const r = resolve(q);
+  if (!r) { hit = null; $("info").textContent = `No order matches "${q}".`; draw(); return; }
+  hit = r.subs; focus = opts.focus ?? null; $("q").value = r.subs.size === 1 ? [...r.subs][0] : r.base;
+  const rows_ = D.orders[r.base] || [], mine = rows_.filter((x) => r.subs.has(x.o));
+  const first = Math.min(...mine.map((x) => x.s)), last = Math.max(...mine.map((x) => x.e));
+  const late = Math.max(0, ...mine.map((x) => x.late)), due = Math.max(0, ...mine.map((x) => x.pf || 0));
+  $("info").replaceChildren();
+  const b = document.createElement("b"); b.textContent = $("q").value;
+  $("info").append("Order ", b, `: ${mine.length} operation${mine.length > 1 ? "s" : ""}, ${fmtDT(first)} → ${fmtDT(last)}`,
+    due ? ` · planned finish ${fmtD(due)}` : "", late > 0 ? ` · ${late.toFixed(1)} days late` : " · on time");
+  if (!opts.keepView) showJobs(r.subs); else draw();
+  openPanel(r.base, r.subs.size === 1 ? [...r.subs][0] : null);
+}
+function clearSearch() { hit = null; focus = null; $("q").value = ""; $("info").textContent = ""; $("panel").hidden = true; draw(); }
 $("qGo").onclick = () => search($("q").value);
 $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") search(e.target.value); });
-$("q").addEventListener("change", (e) => { if (byOrder[e.target.value]) search(e.target.value); });
+$("q").addEventListener("change", (e) => { if (byOrder[e.target.value] || D.orders[e.target.value]) search(e.target.value); });
 $("qClear").onclick = clearSearch;
+
+function openPanel(base, activeSub) {
+  const P = $("panel"), rs = D.orders[base] || []; P.replaceChildren(); P.hidden = false;
+  const mk = (tag, cls, text, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; (parent || P).appendChild(e); return e; };
+  const x = mk("button", "x", "✕"); x.title = "Close"; x.onclick = () => { P.hidden = true; };
+  mk("h2", null, `Order ${base}`);
+  const subs = [...new Set(rs.map((r) => r.o))];
+  const due = Math.max(0, ...rs.map((r) => r.pf || 0)), fin = Math.max(...rs.map((r) => r.e)), late = Math.max(0, ...rs.map((r) => r.late));
+  mk("div", "sum", `${subs.length} part${subs.length > 1 ? "s" : ""} · ${rs.length} operations · ${d3sum(rs.map((r) => r.h)).toFixed(1)} h of work` +
+    ` · scheduled finish ${fmtDT(fin)}` + (due ? ` · planned ${fmtD(due)}` : "") + (late > 0 ? ` · ${late.toFixed(1)} days late` : " · on time"));
+  for (const so of subs) {
+    const ops = rs.filter((r) => r.o === so), r0 = ops[0], sl = Math.max(0, ...ops.map((r) => r.late));
+    const box = mk("div", "sub" + (so === activeSub ? " on" : ""));
+    const hd = mk("div", "hd", null, box); hd.title = "Show this part's operations on the timeline";
+    mk("b", null, so, hd);
+    mk("span", "badge " + (r0.fc ? "fc" : sl > 0 ? "late" : "ok"), r0.fc ? "forecast" : sl > 0 ? `${sl.toFixed(1)} d late` : "on time", hd);
+    mk("div", "pn", [r0.part, r0.p].filter(Boolean).join(" · ") + (r0.q ? ` · ${Math.round(r0.q).toLocaleString("fi-FI")} pcs` : ""), hd);
+    hd.onclick = () => search(so);
+    const tb = mk("table", null, null, box), hr = tb.insertRow();
+    ["Op", "Work center", "Machine", "Hours", "Start", "Finish", "Status"].forEach((h, i) => { const th = document.createElement("th"); th.textContent = h; if (i === 3) th.style.textAlign = "right"; hr.appendChild(th); });
+    for (const r of ops) {
+      const tr = tb.insertRow(), job = (byOrder[r.o] || []).find((j) => j.op === r.op && j.s === r.s && j.u === r.u);
+      if (job) { tr.className = "go"; tr.title = "Show on the timeline"; tr.onclick = () => { search(r.o, { focus: job.i, keepView: true }); jumpTo(job); }; }
+      if (r.late > 0) tr.className += " lt";
+      [String(r.op), r.wc, r.u === "subcontract" ? "partner" : r.u, r.h ? r.h.toFixed(2) : "–", fmtS(r.s), fmtS(r.e), r.st || ""].forEach((v, i) => {
+        const td = tr.insertCell(); td.textContent = v; if (i === 3) td.className = "n"; if (i === 5) td.className = "f"; });
+    }
+  }
+}
+const d3sum = (a) => a.reduce((s, v) => s + (v || 0), 0);
+function jumpTo(j) {
+  const R = rows(), idx = R.findIndex((u) => u.id === j.u);
+  if (idx < 0) { wcFilter = ""; $("wc").value = ""; }
+  zi = Math.max(zi, ZOOMS.indexOf(48)); pxh = ZOOMS[zi];
+  viewStart = j.s - ((width() - LABEL_W) * 0.3) / pxh * H; draw();
+  const i2 = rows().findIndex((u) => u.id === j.u); if (i2 >= 0) body.scrollTop = Math.max(0, i2 * ROW - 2 * ROW);
+}
 
 // ----- tooltip and click-to-search
 bsvg.addEventListener("mousemove", (e) => {
@@ -243,7 +322,7 @@ bsvg.addEventListener("mousemove", (e) => {
   tip.replaceChildren();
   const line = (t, cls) => { const d = document.createElement("div"); d.textContent = t; if (cls) d.className = cls; tip.appendChild(d); };
   line(`${j.o} / op ${j.op}  ·  ${j.h.toFixed(2)} h`); if (j.p) line(j.p);
-  line(`${j.u}`); line(`${fmtDT(j.s)} → ${fmtDT(j.e)}`);
+  line(`${j.u}`); line(`${fmtDT(j.s)} → ${fmtDT(j.e)}`); line("Click to open the order", "hint");
   if (j.pf) line(`Planned finish ${fmtD(j.pf)}`); if (j.late > 0) line(`${j.late.toFixed(1)} days late`, "late");
   if (j.fc) line("Forecast order (not designed yet)");
   tip.style.display = "block";
@@ -252,7 +331,7 @@ bsvg.addEventListener("mousemove", (e) => {
   tip.style.left = lx + "px"; tip.style.top = ly + "px";
 });
 bsvg.addEventListener("mouseleave", () => (tip.style.display = "none"));
-bsvg.addEventListener("click", (e) => { const g = e.target.closest(".job"); if (g && !(drag && drag.moved)) search(D.jobs[+g.dataset.i].o); });
+bsvg.addEventListener("click", (e) => { const g = e.target.closest(".job"); if (g && !(drag && drag.moved)) { const j = D.jobs[+g.dataset.i]; search(j.o, { focus: j.i, keepView: true }); } });
 
 function fitHeight() { body.style.maxHeight = (window.innerHeight - body.getBoundingClientRect().top - 4) + "px"; }
 window.addEventListener("resize", () => { fitHeight(); draw(); });

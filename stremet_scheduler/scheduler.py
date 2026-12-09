@@ -77,7 +77,8 @@ def schedule(plan: pd.DataFrame, work_centers: pd.DataFrame, s: Settings | None 
         prev[r.op] = max(prev.get(r.op, s.start), end)
         rows.append(dict(order=r.order, part=getattr(r, "part", None), part_name=getattr(r, "part_name", None),
                          op=r.op, work_center=code, unit=unit, type=r.type, forecast=r.forecast,
-                         hours=round(float(r.remaining_hours), 3), start=start, finish=end,
+                         hours=round(float(r.remaining_hours), 3), qty=getattr(r, "remaining_qty", None), status=r.op_status,
+                         start=start, finish=end,
                          planned_finish=r.planned_finish, order_due=r.order_due,
                          monitor_diff=getattr(r, "monitor_diff", None)))
     out = pd.DataFrame(rows)

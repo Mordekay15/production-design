@@ -128,3 +128,12 @@ def test_timeline_bars_stay_inside_working_time():
     segs = data["jobs"][0]["sg"]
     assert len(segs) == 2
     assert all(any(a <= s and e <= b for a, b in shifts) for s, e in segs)
+
+
+def test_order_panel_groups_sub_orders():
+    from stremet_scheduler.timeline import base_order, timeline_data
+    assert base_order("M22997-60") == "M22997" and base_order("10096") == "10096" and base_order("#1347806") == "#1347806"
+    wc = _wc(M=(1, 16))
+    plan = _plan([("M1-10", 10, "M", 1, "2026-12-20"), ("M1-20", 10, "M", 2, "2026-12-20"), ("M2-10", 10, "M", 1, "2026-12-20")])
+    data = timeline_data(schedule(plan, wc, Settings(start=START)))
+    assert sorted(r["o"] for r in data["orders"]["M1"]) == ["M1-10", "M1-20"]

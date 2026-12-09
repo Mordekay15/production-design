@@ -4,6 +4,7 @@ Times are local wall-clock times; they are passed to the browser as if they were
 always formatted in UTC there, so the page shows the same clock times in any time zone.
 """
 import json
+import re
 from datetime import timedelta
 from pathlib import Path
 
@@ -17,6 +18,16 @@ _NOT_MACHINES = {"subcontract", "no capacity", "-"}
 
 def _ms(t) -> int:
     return int(pd.Timestamp(t).value // 1_000_000)
+
+
+def base_order(order: str) -> str:
+    """Monitor sub-orders share a base number: M22997-10, M22997-60 -> M22997."""
+    m = re.match(r"^(.+)-\d+$", order)
+    return m.group(1) if m else order
+
+
+def _num(v):
+    return None if v is None or pd.isna(v) else float(v)
 
 
 def timeline_data(res: ScheduleResult) -> dict:
@@ -45,7 +56,15 @@ def timeline_data(res: ScheduleResult) -> dict:
     # Subcontract steps are shown in the order path only, not as machine bars.
     other = [dict(s=_ms(r.start), e=_ms(r.finish), o=str(r.order), op=int(r.op), wc=r.work_center)
              for r in ops[ops.unit.isin({"subcontract"})].itertuples(index=False)]
-    return dict(now=_ms(res.settings.start), units=units, shifts=shifts, jobs=jobs, subcontract=other)
+    # Everything inside each order (all parts and operations, also subcontract steps) for the order panel.
+    orders = {}
+    for r in ops.sort_values(["order", "op", "start"]).itertuples(index=False):
+        orders.setdefault(base_order(str(r.order)), []).append(dict(
+            o=str(r.order), part=str(r.part or ""), p=str(r.part_name or ""), op=int(r.op), wc=r.work_center,
+            u=r.unit, h=round(float(r.hours), 2), q=_num(r.qty), st=None if pd.isna(r.status) else str(r.status),
+            s=_ms(r.start), e=_ms(r.finish), pf=_ms(r.planned_finish) if pd.notna(r.planned_finish) else None,
+            late=float(r.late_days or 0), fc=bool(r.forecast)))
+    return dict(now=_ms(res.settings.start), units=units, shifts=shifts, jobs=jobs, subcontract=other, orders=orders)
 
 
 def timeline_html(res: ScheduleResult, title: str = "Machine timeline") -> str:
