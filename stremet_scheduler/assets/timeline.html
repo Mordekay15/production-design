@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>__TITLE__</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937; background: #fff; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; background: #fafafa; }
+  .bar button, .bar select, .bar input { font: inherit; height: 30px; border: 1px solid #d1d5db; background: #fff; border-radius: 4px; padding: 0 8px; }
+  .bar button { cursor: pointer; min-width: 30px; }
+  .bar button:hover { background: #f3f4f6; }
+  .search { display: flex; }
+  .search input { width: 200px; border-radius: 4px 0 0 4px; }
+  .search button { border-left: 0; border-radius: 0 4px 4px 0; }
+  .sep { width: 1px; height: 24px; background: #e5e7eb; margin: 0 4px; }
+  #info { margin-left: 8px; color: #374151; }
+  #info b { color: #c2410c; }
+  .legend { margin-left: auto; display: flex; gap: 12px; color: #6b7280; font-size: 12px; align-items: center; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -2px; margin-right: 4px; }
+  #hdr { position: relative; border-bottom: 1px solid #e5e7eb; }
+  #body { position: relative; overflow-y: auto; cursor: grab; }
+  #body.drag { cursor: grabbing; }
+  svg { display: block; user-select: none; }
+  .tick { fill: #374151; font-size: 12px; }
+  .day { fill: #6b7280; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .lbl { fill: #1f2937; font-size: 13px; }
+  .lbl2 { fill: #6b7280; font-size: 10px; }
+  .job text { fill: #fff; font-size: 11.5px; pointer-events: none; }
+  .job { cursor: pointer; }
+  #tip { position: absolute; display: none; pointer-events: none; background: #111827; color: #f9fafb; border-radius: 6px; padding: 8px 10px; font-size: 12px; line-height: 1.45; box-shadow: 0 4px 16px rgba(0,0,0,.25); z-index: 5; max-width: 320px; }
+  #tip .late { color: #fca5a5; }
+  #tip .hint { color: #9ca3af; font-style: italic; }
+  #wrap { position: relative; }
+  #panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(600px, 92vw); background: #fff; border-left: 1px solid #d1d5db;
+           box-shadow: -8px 0 24px rgba(0,0,0,.12); overflow-y: auto; z-index: 6; padding: 14px 16px 24px; }
+  #panel[hidden] { display: none; }
+  #panel h2 { margin: 0 0 4px; font-size: 18px; }
+  #panel .sum { color: #4b5563; margin-bottom: 12px; }
+  #panel .x { position: absolute; top: 10px; right: 12px; border: 1px solid #d1d5db; background: #fff; border-radius: 4px; width: 28px; height: 28px; cursor: pointer; }
+  .sub { border: 1px solid #e5e7eb; border-radius: 6px; margin: 10px 0; overflow: hidden; }
+  .sub.on { border-color: #ff7a1a; box-shadow: 0 0 0 1px #ff7a1a; }
+  .sub .hd { background: #f9fafb; padding: 8px 10px; cursor: pointer; }
+  .sub .hd b { font-size: 13.5px; }
+  .sub .hd .pn { color: #4b5563; font-size: 12px; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; margin-left: 6px; vertical-align: 1px; }
+  .badge.late { background: #fee2e2; color: #b91c1c; } .badge.ok { background: #dcfce7; color: #166534; } .badge.fc { background: #e5e7eb; color: #374151; }
+  .sub table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .sub th, .sub td { text-align: left; padding: 4px 8px; border-top: 1px solid #f3f4f6; white-space: nowrap; }
+  .sub th { color: #6b7280; font-weight: 600; }
+  .sub td.n { text-align: right; }
+  .sub tr.go { cursor: pointer; } .sub tr.go:hover td { background: #fff7ed; }
+  .sub tr.lt td.f { color: #b91c1c; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="wkB" title="Back one week">«</button>
+  <button id="dayB" title="Back one day">‹</button>
+  <input type="date" id="date">
+  <button id="dayF" title="Forward one day">›</button>
+  <button id="wkF" title="Forward one week">»</button>
+  <button id="today" title="Go to now">Now</button>
+  <span class="sep"></span>
+  <span class="search"><input id="q" list="orders" placeholder="Order number, e.g. M22997"><button id="qGo" title="Search">🔍</button></span>
+  <button id="qClear" title="Clear search">✕</button>
+  <datalist id="orders"></datalist>
+  <span class="sep"></span>
+  <select id="wc"><option value="">All workstations</option></select>
+  <span class="sep"></span>
+  <button id="zOut" title="Zoom out">−</button>
+  <button id="zIn" title="Zoom in">+</button>
+  <span id="info"></span>
+  <span class="legend">
+    <span><span class="sw" style="background:#b7ebb0"></span>working time</span>
+    <span><span class="sw" style="background:#3f4854"></span>job</span>
+    <span><span class="sw" style="background:#3f4854;outline:2px solid #dc2626;outline-offset:-2px"></span>late</span>
+    <span><span class="sw" style="background:#ff7a1a"></span>searched order</span>
+  </span>
+</div>
+<div id="hdr"><svg id="hsvg" height="46"></svg></div>
+<div id="wrap"><div id="body"><svg id="bsvg"></svg><div id="tip"></div></div><aside id="panel" hidden></aside></div>
+<script>
+const D = __DATA__;
+const NS = "http://www.w3.org/2000/svg";
+const H = 3600e3, DAY = 24 * H, LABEL_W = 190, ROW = 44;
+const MINZ = 1, MAXZ = 1500;   // px per hour (1500 = 25 px per minute)
+let pxh = 30;
+const clampZ = (z) => Math.min(MAXZ, Math.max(MINZ, z));
+let viewStart = D.now - 6 * H, wcFilter = "", hit = null, focus = null;  // hit: Set of sub-orders
+
+const $ = (id) => document.getElementById(id);
+const hsvg = $("hsvg"), bsvg = $("bsvg"), body = $("body"), tip = $("tip");
+const pad = (n) => String(n).padStart(2, "0");
+const WD = ["SUN","MON","TUE","WED","THU","FRI","SAT"], MO = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+const fmtT = (ms) => { const d = new Date(ms); return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; };
+const fmtD = (ms) => { const d = new Date(ms); return `${d.getUTCDate()}.${d.getUTCMonth() + 1}.${d.getUTCFullYear()}`; };
+const fmtDT = (ms) => `${fmtD(ms)} ${fmtT(ms)}`;
+const fmtS = (ms) => { const d = new Date(ms); return `${d.getUTCDate()}.${d.getUTCMonth() + 1}. ${fmtT(ms)}`; };
+const dayLabel = (ms) => { const d = new Date(ms); return `${WD[d.getUTCDay()]} ${d.getUTCDate()} ${MO[d.getUTCMonth()]}`; };
+function el(tag, attrs, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// ----- data indexes
+const byUnit = {}; D.jobs.forEach((j, i) => { j.i = i; (byUnit[j.u] ||= []).push(j); });
+const byOrder = {}; D.jobs.forEach((j) => (byOrder[j.o] ||= []).push(j));
+const subByOrder = {}; D.subcontract.forEach((j) => (subByOrder[j.o] ||= []).push(j));
+const orders = Object.keys(byOrder).sort();
+const dl = $("orders"); orders.forEach((o) => { const op = document.createElement("option"); op.value = o; dl.appendChild(op); });
+const wcs = []; D.units.forEach((u) => { if (!wcs.find((w) => w.wc === u.wc)) wcs.push(u); });
+wcs.forEach((u) => { const op = document.createElement("option"); op.value = u.wc; op.textContent = `${u.wc} – ${u.wc_name}`; $("wc").appendChild(op); });
+
+const rows = () => D.units.filter((u) => !wcFilter || u.wc === wcFilter);
+const width = () => Math.max(400, body.clientWidth);
+const x = (ms) => LABEL_W + (ms - viewStart) / H * pxh;
+
+function tickStep() {
+  const steps = [1/60, 2/60, 5/60, 1/6, 0.25, 0.5, 1, 2, 4, 6, 12, 24, 48];
+  return steps.find((s) => s * pxh >= 64) || 48;
+}
+
+function drawHeader() {
+  const W = width(); hsvg.setAttribute("width", W); hsvg.replaceChildren();
+  const viewEnd = viewStart + (W - LABEL_W) / pxh * H;
+  const step = tickStep() * H;
+  for (let t = Math.ceil(viewStart / step) * step; t < viewEnd; t += step) {
+    el("line", { x1: x(t), x2: x(t), y1: 30, y2: 46, stroke: "#e5e7eb" }, hsvg);
+    if (x(t) > LABEL_W + 16) el("text", { x: x(t), y: 40, class: "tick", "text-anchor": "middle" }, hsvg, step >= DAY ? dayLabel(t) : fmtT(t));
+  }
+  if (step < DAY) for (let t = Math.floor(viewStart / DAY) * DAY; t < viewEnd; t += DAY) {
+    const xx = Math.max(LABEL_W + 4, x(t));
+    el("text", { x: xx, y: 18, class: "day" }, hsvg, dayLabel(t));
+    if (x(t) > LABEL_W) el("line", { x1: x(t), x2: x(t), y1: 4, y2: 46, stroke: "#d1d5db" }, hsvg);
+  }
+  el("rect", { x: 0, y: 0, width: LABEL_W, height: 46, fill: "#fff" }, hsvg);
+  const sel = wcs.find((w) => w.wc === wcFilter);
+  el("text", { x: 10, y: 30, class: "lbl" }, hsvg, sel ? sel.wc_name : "All workstations");
+}
+
+function drawBody() {
+  const W = width(), R = rows(), viewEnd = viewStart + (W - LABEL_W) / pxh * H;
+  bsvg.setAttribute("width", W); bsvg.setAttribute("height", R.length * ROW); bsvg.replaceChildren();
+  const rowIndex = {}; R.forEach((u, i) => (rowIndex[u.id] = i));
+  // only rows in view (plus a margin) are drawn, so scrolling and zooming stay fast
+  const r0 = Math.max(0, Math.floor(body.scrollTop / ROW) - 3), r1 = Math.min(R.length, Math.ceil((body.scrollTop + body.clientHeight) / ROW) + 3);
+  const step = tickStep() * H;
+  R.forEach((u, i) => {
+    if (i < r0 || i >= r1) return;
+    const y = i * ROW;
+    el("rect", { x: LABEL_W, y: y + 2, width: W - LABEL_W, height: ROW - 4, fill: "#f3f4f6" }, bsvg);
+    for (const [a, b] of D.shifts[u.id] || []) {
+      if (b < viewStart || a > viewEnd) continue;
+      const x0 = Math.max(LABEL_W, x(a)), x1 = Math.min(W, x(b));
+      el("rect", { x: x0, y: y + 2, width: Math.max(0, x1 - x0), height: ROW - 4, fill: "#b7ebb0" }, bsvg);
+    }
+  });
+  for (let t = Math.ceil(viewStart / step) * step; t < viewEnd; t += step)
+    el("line", { x1: x(t), x2: x(t), y1: 0, y2: R.length * ROW, stroke: t % DAY === 0 ? "#c7cbd1" : "rgba(0,0,0,.05)" }, bsvg);
+  const hitSet = hit ? new Set([...hit].flatMap((o) => (byOrder[o] || []).map((j) => j.i))) : null;
+  R.forEach((u, i) => {
+    if (i < r0 || i >= r1) return;
+    const y = i * ROW;
+    for (const j of byUnit[u.id] || []) {
+      if (j.e < viewStart || j.s > viewEnd) continue;
+      const on = hitSet && hitSet.has(j.i);
+      const g = el("g", { class: "job", "data-i": j.i, opacity: hitSet && !on ? 0.35 : 1 }, bsvg);
+      const fill = on ? "#ff7a1a" : (j.fc ? "#8a94a3" : "#3f4854");
+      const segs = j.sg.map(([a, b]) => [Math.max(LABEL_W, x(a)), Math.min(W + 4, x(b))]).filter(([a, b]) => b > LABEL_W && a < W + 4);
+      if (segs.length > 1)  // dotted link across the break, so the pieces read as one job
+        el("line", { x1: segs[0][1], x2: segs[segs.length - 1][0], y1: y + ROW / 2, y2: y + ROW / 2, stroke: fill, "stroke-width": 2, "stroke-dasharray": "2 3" }, g);
+      let best = null;
+      for (const [x0, x1] of segs) {
+        const w = Math.max(2, x1 - x0);
+        el("rect", { x: x0 + 0.5, y: y + 7, width: Math.max(1, w - 1), height: ROW - 14, rx: 3, fill,
+                     stroke: on ? "#c2410c" : (j.late > 0 ? "#dc2626" : "none"), "stroke-width": on || j.late > 0 ? 2 : 0 }, g);
+        if (!best || w > best[1] - best[0] + 40) best = [x0, x0 + w];
+        if (focus === j.i) el("rect", { x: x0 - 2, y: y + 4, width: w + 3, height: ROW - 8, rx: 4, fill: "none", stroke: "#111827", "stroke-width": 2, "stroke-dasharray": "4 2" }, g);
+      }
+      if (best) {
+        const w = best[1] - best[0], label = `${j.o}/${j.op} (${j.h.toFixed(2)}h)`, room = Math.floor((w - 10) / 6.6);
+        if (room >= 3) el("text", { x: best[0] + 6, y: y + ROW / 2 + 4 }, g, label.length > room ? label.slice(0, room - 1) + "…" : label);
+      }
+    }
+  });
+  if (hit) {  // routing path: each part step by step, then every part into its assembly
+    const link = (a, c) => {
+      if (rowIndex[a.u] == null || rowIndex[c.u] == null) return;
+      const xa = x(a.e), ya = rowIndex[a.u] * ROW + ROW / 2, xb = x(c.s), yb = rowIndex[c.u] * ROW + ROW / 2;
+      const dx = Math.max(30, Math.abs(xb - xa) / 2);
+      el("path", { d: `M${xa},${ya} C${xa + dx},${ya} ${xb - dx},${yb} ${xb},${yb}`, fill: "none", stroke: "#9f1239", "stroke-width": 2.2 }, bsvg);
+    };
+    for (const ho of hit) {
+      const js = byOrder[ho] || [], parts = {};
+      js.forEach((j) => (parts[j.pt] ||= []).push(j));
+      const ends = [], asmStarts = [];
+      for (const pt in parts) {
+        const steps = parts[pt].sort((a, b) => a.op - b.op || a.s - b.s);
+        for (let k = 0; k + 1 < steps.length; k++) if (steps[k + 1].op !== steps[k].op) link(steps[k], steps[k + 1]);
+        if (steps[0].a) asmStarts.push(steps[0]); else ends.push(steps[steps.length - 1]);
+      }
+      for (const c of asmStarts) for (const a of ends) link(a, c);
+    }
+  }
+  if (D.now >= viewStart && D.now <= viewEnd) el("line", { x1: x(D.now), x2: x(D.now), y1: 0, y2: R.length * ROW, stroke: "#ef4444", "stroke-width": 1.5 }, bsvg);
+  el("rect", { x: 0, y: 0, width: LABEL_W, height: R.length * ROW, fill: "#fff" }, bsvg);
+  el("line", { x1: LABEL_W, x2: LABEL_W, y1: 0, y2: R.length * ROW, stroke: "#e5e7eb" }, bsvg);
+  R.forEach((u, i) => {
+    if (i < r0 || i >= r1) return;
+    const y = i * ROW, hasHit = hit && (byUnit[u.id] || []).some((j) => hit.has(j.o));
+    el("text", { x: 10, y: y + 20, class: "lbl", "font-weight": hasHit ? 700 : 400 }, bsvg, u.id);
+    el("text", { x: 10, y: y + 34, class: "lbl2" }, bsvg, u.wc_name.length > 30 ? u.wc_name.slice(0, 29) + "…" : u.wc_name);
+  });
+}
+
+let raf = 0, anim = null;
+function draw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
+function stopAnim() { if (anim) { cancelAnimationFrame(anim.id); anim = null; } }
+// Smoothly move to a view: time eases, zoom eases in log space so it feels even.
+function animateTo(vs, z, ms = 260) {
+  stopAnim(); z = clampZ(z);
+  const v0 = viewStart, z0 = Math.log(pxh), z1 = Math.log(z), t0 = performance.now();
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+    viewStart = v0 + (vs - v0) * e; pxh = Math.exp(z0 + (z1 - z0) * e); render();
+    anim = k < 1 ? { id: requestAnimationFrame(step) } : null;
+  };
+  anim = { id: requestAnimationFrame(step) };
+}
+function render() { $("date").value = new Date(viewStart).toISOString().slice(0, 10); drawHeader(); drawBody(); }
+
+// ----- navigation
+const viewW = () => width() - LABEL_W;
+const shift = (ms) => animateTo(viewStart + ms, pxh);
+$("dayB").onclick = () => shift(-DAY); $("dayF").onclick = () => shift(DAY);
+$("wkB").onclick = () => shift(-7 * DAY); $("wkF").onclick = () => shift(7 * DAY);
+$("today").onclick = () => animateTo(D.now - 6 * H, pxh);
+$("date").onchange = (e) => { const t = Date.parse(e.target.value + "T00:00:00Z"); if (!isNaN(t)) animateTo(t, pxh); };
+$("wc").onchange = (e) => { wcFilter = e.target.value; body.scrollTop = 0; draw(); };
+body.addEventListener("scroll", draw, { passive: true });
+// zoom by a factor, keeping the time under anchorX in place
+function zoomBy(f, anchorX, smooth) {
+  const ax = anchorX ?? (LABEL_W + viewW() / 2), t = viewStart + (ax - LABEL_W) / pxh * H, z = clampZ(pxh * f);
+  const vs = t - (ax - LABEL_W) / z * H;
+  if (smooth) animateTo(vs, z, 220); else { stopAnim(); pxh = z; viewStart = vs; draw(); }
+}
+$("zIn").onclick = () => zoomBy(1.6, null, true); $("zOut").onclick = () => zoomBy(1 / 1.6, null, true);
+body.addEventListener("wheel", (e) => {
+  const ax = e.clientX - body.getBoundingClientRect().left;
+  if (e.ctrlKey || e.metaKey) {           // Ctrl+wheel or trackpad pinch: continuous zoom at the pointer
+    e.preventDefault(); zoomBy(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0022)), ax, false);
+  } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {   // Shift+wheel or trackpad swipe: pan
+    e.preventDefault(); stopAnim(); const d = e.deltaX || e.deltaY;
+    viewStart += (d * (e.deltaMode ? 16 : 1)) / pxh * H; draw();
+  }
+}, { passive: false });
+// drag to pan, with momentum when let go
+let drag = null, glide = 0;
+body.addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return; stopAnim(); cancelAnimationFrame(glide);
+  drag = { x: e.clientX, v: viewStart, moved: false, lx: e.clientX, lt: performance.now(), vel: 0 }; body.classList.add("drag");
+});
+window.addEventListener("mousemove", (e) => {
+  if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) drag.moved = true;
+  const now = performance.now(), dt = Math.max(1, now - drag.lt);
+  drag.vel = 0.8 * ((e.clientX - drag.lx) / dt) + 0.2 * drag.vel; drag.lx = e.clientX; drag.lt = now;
+  viewStart = drag.v - dx / pxh * H; draw();
+});
+window.addEventListener("mouseup", () => {
+  if (!drag) return; body.classList.remove("drag");
+  let v = drag.moved && performance.now() - drag.lt < 80 ? drag.vel : 0, last = performance.now();
+  const coast = (now) => {
+    const dt = now - last; last = now; v *= Math.pow(0.994, dt);
+    viewStart -= (v * dt) / pxh * H; render();
+    if (Math.abs(v) > 0.02) glide = requestAnimationFrame(coast);
+  };
+  if (Math.abs(v) > 0.1) glide = requestAnimationFrame(coast);
+  setTimeout(() => (drag = null), 0);
+});
+
+// ----- search and order panel
+const baseOf = (o) => { const m = /^(.+)-\d+$/.exec(o); return m ? m[1] : o; };
+const allNames = [...new Set([...orders, ...Object.keys(D.orders)])].sort();
+allNames.forEach((o) => { if (!byOrder[o]) { const op = document.createElement("option"); op.value = o; dl.appendChild(op); } });
+function resolve(q) {
+  const lq = q.toLowerCase();
+  if (D.orders[q]) return { base: q, subs: new Set(D.orders[q].map((r) => r.o)) };
+  if (byOrder[q] || D.orders[baseOf(q)]?.some((r) => r.o === q)) return { base: baseOf(q), subs: new Set([q]) };
+  const m = allNames.find((x) => x.toLowerCase().startsWith(lq)) || allNames.find((x) => x.toLowerCase().includes(lq));
+  return m ? resolve(m) : null;
+}
+function showJobs(subs, scroll = true) {
+  const js = [...subs].flatMap((o) => byOrder[o] || []);
+  if (!js.length) return;
+  if (wcFilter && !js.some((j) => j.wc === wcFilter)) { wcFilter = ""; $("wc").value = ""; }
+  const first = Math.min(...js.map((j) => j.s)), last = Math.max(...js.map((j) => j.e));
+  const free = viewW() - Math.min(600, window.innerWidth * 0.92) > 300 ? viewW() - Math.min(600, window.innerWidth * 0.92) : viewW();  // room left of the order panel
+  const span = Math.max(1, (last - first) / H), z = clampZ(free * 0.85 / span);
+  animateTo(first - (viewW() * 0.06) / z * H, z, 320);
+  if (scroll) { const R = rows(), idx = R.findIndex((u) => js.some((j) => j.u === u.id)); if (idx >= 0) body.scrollTop = Math.max(0, idx * ROW - ROW); }
+}
+function search(q, opts = {}) {
+  q = (q || "").trim(); if (!q) return clearSearch();
+  const r = resolve(q);
+  if (!r) { hit = null; $("info").textContent = `No order matches "${q}".`; draw(); return; }
+  hit = r.subs; focus = opts.focus ?? null; $("q").value = r.subs.size === 1 ? [...r.subs][0] : r.base;
+  const rows_ = D.orders[r.base] || [], mine = rows_.filter((x) => r.subs.has(x.o));
+  const first = Math.min(...mine.map((x) => x.s)), last = Math.max(...mine.map((x) => x.e));
+  const late = Math.max(0, ...mine.map((x) => x.late)), due = Math.max(0, ...mine.map((x) => x.pf || 0));
+  $("info").replaceChildren();
+  const b = document.createElement("b"); b.textContent = $("q").value;
+  $("info").append("Order ", b, `: ${mine.length} operation${mine.length > 1 ? "s" : ""}, ${fmtDT(first)} → ${fmtDT(last)}`,
+    due ? ` · planned finish ${fmtD(due)}` : "", late > 0 ? ` · ${late.toFixed(1)} days late` : " · on time");
+  if (!opts.keepView) showJobs(r.subs); else draw();
+  openPanel(r.base, r.subs.size === 1 ? [...r.subs][0] : null); scrollPanelToActive();
+}
+function clearSearch() { hit = null; focus = null; $("q").value = ""; $("info").textContent = ""; $("panel").hidden = true; draw(); }
+$("qGo").onclick = () => search($("q").value);
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter") search(e.target.value); });
+$("q").addEventListener("change", (e) => { if (byOrder[e.target.value] || D.orders[e.target.value]) search(e.target.value); });
+$("qClear").onclick = clearSearch;
+
+function openPanel(base, activeSub) {
+  const P = $("panel"), rs = D.orders[base] || []; P.replaceChildren(); P.hidden = false;
+  const mk = (tag, cls, text, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; (parent || P).appendChild(e); return e; };
+  const x = mk("button", "x", "✕"); x.title = "Close"; x.onclick = () => { P.hidden = true; };
+  mk("h2", null, `Order ${base}`);
+  const subs = [...new Set(rs.map((r) => r.o + "\u0000" + r.part))];
+  const due = Math.max(0, ...rs.map((r) => r.pf || 0)), fin = Math.max(...rs.map((r) => r.e)), late = Math.max(0, ...rs.map((r) => r.late));
+  mk("div", "sum", `${subs.length} part${subs.length > 1 ? "s" : ""} · ${rs.length} operations · ${d3sum(rs.map((r) => r.h)).toFixed(1)} h of work` +
+    ` · scheduled finish ${fmtDT(fin)}` + (due ? ` · planned ${fmtD(due)}` : "") + (late > 0 ? ` · ${late.toFixed(1)} days late` : " · on time"));
+  subs.sort((a, b) => { const ra = rs.find((r) => r.o + "\u0000" + r.part === a), rb = rs.find((r) => r.o + "\u0000" + r.part === b);
+    return ra.o.localeCompare(rb.o) || (ra.a - rb.a) || ra.part.localeCompare(rb.part); });
+  for (const key of subs) {
+    const ops = rs.filter((r) => r.o + "\u0000" + r.part === key), r0 = ops[0], so = r0.o, sl = Math.max(0, ...ops.map((r) => r.late));
+    const box = mk("div", "sub" + (so === activeSub ? " on" : ""));
+    const hd = mk("div", "hd", null, box); hd.title = "Show this part's operations on the timeline";
+    mk("b", null, so, hd);
+    if (r0.a) mk("span", "badge fc", "assembly – starts when the parts are done", hd);
+    mk("span", "badge " + (r0.fc ? "fc" : sl > 0 ? "late" : "ok"), r0.fc ? "forecast" : sl > 0 ? `${sl.toFixed(1)} d late` : "on time", hd);
+    mk("div", "pn", [r0.part, r0.p].filter(Boolean).join(" · ") + (r0.q ? ` · ${Math.round(r0.q).toLocaleString("fi-FI")} pcs` : ""), hd);
+    hd.onclick = () => search(so);
+    const tb = mk("table", null, null, box), hr = tb.insertRow();
+    ["Op", "Work center", "Machine", "Hours", "Start", "Finish", "Status"].forEach((h, i) => { const th = document.createElement("th"); th.textContent = h; if (i === 3) th.style.textAlign = "right"; hr.appendChild(th); });
+    for (const r of ops) {
+      const tr = tb.insertRow(), job = (byOrder[r.o] || []).find((j) => j.op === r.op && j.s === r.s && j.u === r.u);
+      if (job) { tr.className = "go"; tr.title = "Show on the timeline"; tr.onclick = () => { search(r.o, { focus: job.i, keepView: true }); jumpTo(job); }; }
+      if (r.late > 0) tr.className += " lt";
+      [String(r.op), r.wc, r.u === "subcontract" ? "partner" : r.u, r.h ? r.h.toFixed(2) : "–", fmtS(r.s), fmtS(r.e), r.st || ""].forEach((v, i) => {
+        const td = tr.insertCell(); td.textContent = v; if (i === 3) td.className = "n"; if (i === 5) td.className = "f"; });
+    }
+  }
+}
+function scrollPanelToActive() { const on = $("panel").querySelector(".sub.on"); if (on) $("panel").scrollTop = on.offsetTop - 60; }
+const d3sum = (a) => a.reduce((s, v) => s + (v || 0), 0);
+function jumpTo(j) {
+  const R = rows(), idx = R.findIndex((u) => u.id === j.u);
+  if (idx < 0) { wcFilter = ""; $("wc").value = ""; }
+  const z = Math.max(pxh, 48);
+  animateTo(j.s - (viewW() * 0.3) / z * H, z, 320);
+  const i2 = rows().findIndex((u) => u.id === j.u); if (i2 >= 0) body.scrollTop = Math.max(0, i2 * ROW - 2 * ROW);
+}
+
+// ----- tooltip and click-to-search
+bsvg.addEventListener("mousemove", (e) => {
+  const g = e.target.closest(".job"); if (!g || (drag && drag.moved)) { tip.style.display = "none"; return; }
+  const j = D.jobs[+g.dataset.i], r = body.getBoundingClientRect();
+  tip.replaceChildren();
+  const line = (t, cls) => { const d = document.createElement("div"); d.textContent = t; if (cls) d.className = cls; tip.appendChild(d); };
+  line(`${j.o} / op ${j.op}  ·  ${j.h.toFixed(2)} h`); if (j.p) line(j.p);
+  line(`${j.u}`); line(`${fmtDT(j.s)} → ${fmtDT(j.e)}`); line("Click to open the order", "hint");
+  if (j.pf) line(`Planned finish ${fmtD(j.pf)}`); if (j.late > 0) line(`${j.late.toFixed(1)} days late`, "late");
+  if (j.fc) line("Forecast order (not designed yet)");
+  tip.style.display = "block";
+  let lx = e.clientX - r.left + 14, ly = e.clientY - r.top + body.scrollTop + 14;
+  if (lx + 300 > r.width) lx -= 330;
+  tip.style.left = lx + "px"; tip.style.top = ly + "px";
+});
+bsvg.addEventListener("mouseleave", () => (tip.style.display = "none"));
+bsvg.addEventListener("click", (e) => { const g = e.target.closest(".job"); if (g && !(drag && drag.moved)) { const j = D.jobs[+g.dataset.i]; search(j.o, { focus: j.i, keepView: true }); } });
+
+function fitHeight() { body.style.maxHeight = (window.innerHeight - body.getBoundingClientRect().top - 4) + "px"; }
+window.addEventListener("resize", () => { fitHeight(); draw(); });
+fitHeight(); render();
+</script>
+</body>
+</html>

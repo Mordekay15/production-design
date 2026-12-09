@@ -1,0 +1,10 @@
+Work center,Type,Order number,Part number,Part name,Op.,Pl. start,Pl. finish,New finish,Diff.,Remain. total time,Status (op.)
+LASER,Machine,S1001,P-1,Bracket,10,2026-12-09,2026-12-09 23:59,2026-12-09 23:59,0,3.0,Started
+BRAKE,Manual work,S1001,P-1,Bracket,20,2026-12-10,2026-12-10 23:59,2026-12-10 23:59,0,2.0,Not reported
+WELD,Manual work,S1001,P-1,Bracket,30,2026-12-11,2026-12-11 23:59,2026-12-11 23:59,0,4.0,Not reported
+LASER,Machine,S1002,P-2,Cover,10,2026-12-08,2026-12-08 23:59,2026-12-09 23:59,1,6.0,Not reported
+ROBOT,Machine,S1002,P-2,Cover,20,2026-12-09,2026-12-09 23:59,2026-12-10 23:59,1,18.0,Not reported
+AH-1,Subcontract,S1002,P-2,Cover,30,2026-12-10,2026-12-16 23:59,2026-12-16 23:59,0,0,Not reported
+LASER,Machine,S1003,P-3,Panel,10,2026-12-14,2026-12-14 23:59,2026-12-14 23:59,0,1.5,
+BRAKE,Manual work,S1003,P-3,Panel,20,2026-12-15,2026-12-15 23:59,2026-12-15 23:59,0,1.0,
+LASER,Machine,#9001,P-9,Forecast part,10,2026-12-20,2026-12-20 23:59,2026-12-20 23:59,0,5.0,

@@ -1,0 +1,22 @@
+[project]
+name = "stremet-scheduler"
+version = "0.1.0"
+description = "Finite-capacity production scheduling on top of Monitor ERP exports"
+requires-python = ">=3.10"
+dependencies = ["pandas>=2.0", "openpyxl>=3.1", "streamlit>=1.30", "plotly>=5.18"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+stremet-schedule = "stremet_scheduler.cli:main"
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["stremet_scheduler"]
+
+[tool.setuptools.package-data]
+stremet_scheduler = ["assets/*.html"]
