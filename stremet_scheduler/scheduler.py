@@ -33,11 +33,15 @@ def build_units(work_centers: pd.DataFrame, s: Settings) -> dict[str, list[Unit]
         if not wc.active or wc.units <= 0:
             continue
         whole = math.floor(wc.units)
-        n = math.ceil(wc.units)
+        # Extra units for days when an exception adds machines (they get no time on normal days).
+        extra = max([m for (c, _), (_, m) in s.exceptions.items() if c in (code, "*") and m is not None] or [0])
+        n = max(math.ceil(wc.units), math.ceil(extra))
         units[code] = [
-            Unit(f"{code}-{j + 1}", unit_intervals(wc.hours_per_day, 1.0 if j < whole else wc.units - whole, s))
+            Unit(f"{code}-{j + 1}", unit_intervals(
+                wc.hours_per_day, 1.0 if j < whole else max(0.0, wc.units - j), s, code, j))
             for j in range(n)
         ]
+        units[code] = [u for u in units[code] if u.ivs] or units[code][:1]
     return units
 
 

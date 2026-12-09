@@ -10,15 +10,26 @@ from datetime import datetime, timedelta, date
 from .settings import Settings
 
 
-def unit_intervals(hours_per_day: float, fraction: float, s: Settings) -> list[tuple[datetime, datetime]]:
+def unit_intervals(hours_per_day: float, fraction: float, s: Settings,
+                   code: str = "", unit_index: int = 0) -> list[tuple[datetime, datetime]]:
+    """Working intervals of one unit. `fraction` < 1 is a part-time unit (e.g. the .5 of 4.5)."""
     out = []
-    length = timedelta(hours=hours_per_day * fraction)
     for i in range(s.horizon_days):
         d: date = s.start.date() + timedelta(days=i)
-        if d.weekday() not in s.workdays or d in s.holidays:
+        hours, frac = hours_per_day, fraction
+        exc = s.exceptions.get((code, d)) or s.exceptions.get(("*", d))
+        if exc:
+            ex_hours, ex_machines = exc
+            if ex_hours is not None:
+                hours = ex_hours
+            if ex_machines is not None:   # fewer (or more) machines that day
+                frac = max(0.0, min(1.0, ex_machines - unit_index))
+        elif d.weekday() not in s.workdays or d in s.holidays:
+            continue
+        if hours <= 0 or frac <= 0:
             continue
         a = datetime.combine(d, datetime.min.time()) + timedelta(hours=s.day_start_hour)
-        b = a + length
+        b = a + timedelta(hours=hours * frac)
         a = max(a, s.start)
         if b > a:
             out.append((a, b))

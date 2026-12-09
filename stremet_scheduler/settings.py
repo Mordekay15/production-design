@@ -20,6 +20,10 @@ class Settings:
     horizon_days: int = 180
     include_forecast: bool = False  # schedule "#" orders (not yet designed) too
     default_subcontract_days: int = 7
+    # Per-day capacity exceptions, like Monitor's "Poikkeava kapasiteetti":
+    # (work centre or "*", date) -> (hours that day or None, machines that day or None).
+    # An exception beats weekends and holidays, so it can also open a Saturday.
+    exceptions: dict = field(default_factory=dict)
     # Work centres where a part's routing normally begins (cutting / punching). In an order with
     # several parts, a part whose remaining routing starts at op 10 somewhere else (assembly,
     # welding, a partner) is treated as the assembly and waits until the order's other parts are done.

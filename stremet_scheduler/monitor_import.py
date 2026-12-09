@@ -64,3 +64,46 @@ def read_priority_plan(src) -> pd.DataFrame:
         df["op_status"] = None
     df["forecast"] = df["order"].str.startswith("#")
     return df.reset_index(drop=True)
+
+
+EXCEPTION_COLUMNS = {
+    "work_center": "work_center", "Work center": "work_center", "Työpiste": "work_center", "KR": "work_center",
+    "date": "date", "Date": "date", "Pvm": "date", "Päivä": "date",
+    "hours": "hours", "Hours": "hours", "Perusaika": "hours", "Perusaika (h)": "hours",
+    "machines": "machines", "Machines": "machines", "Koneiden määrä": "machines",
+}
+
+
+def read_capacity_exceptions(src) -> dict:
+    """Per-day capacity exceptions (Monitor 'Poikkeava kapasiteetti').
+
+    Columns: work_center ("*" = all), date, hours (per machine that day), machines (optional).
+    Leave hours or machines empty to keep Monitor's normal value. hours = 0 closes the day.
+    """
+    df = _read(src).rename(columns=EXCEPTION_COLUMNS)
+    if not {"work_center", "date"} <= set(df.columns):
+        raise ValueError("Capacity exceptions need at least the columns work_center and date")
+    out = {}
+    for r in df.itertuples(index=False):
+        raw = str(r.date).strip()
+        d = pd.to_datetime(r.date, dayfirst=not (len(raw) >= 10 and raw[4] == "-"), errors="coerce")
+        if pd.isna(d):
+            continue
+        h = pd.to_numeric(getattr(r, "hours", None), errors="coerce")
+        m = pd.to_numeric(getattr(r, "machines", None), errors="coerce")
+        out[(str(r.work_center).strip(), d.date())] = (None if pd.isna(h) else float(h), None if pd.isna(m) else float(m))
+    return out
+
+
+def parse_holidays(text: str) -> set:
+    """'24.12.2026, 25.12.2026 ...' (or ISO dates) -> set of dates."""
+    out = set()
+    for tok in str(text).replace(";", ",").replace("\n", ",").split(","):
+        tok = tok.strip()
+        if tok:
+            iso = len(tok) == 10 and tok[4] == "-"
+            d = pd.to_datetime(tok, dayfirst=not iso, errors="coerce")
+            if pd.isna(d):
+                raise ValueError(f"Not a date: {tok!r}")
+            out.add(d.date())
+    return out

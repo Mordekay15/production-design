@@ -153,3 +153,42 @@ def test_parts_of_one_order_run_in_parallel_and_assembly_waits():
     # the assembly starts only when all parts are finished
     assert ops.loc[("ASSY", 10), "assembly"]
     assert ops.loc[("ASSY", 10), "start"] >= max(ops.loc[("P1", 20), "finish"], ops.loc[("P2", 10), "finish"])
+
+
+def test_holidays_are_closed():
+    from datetime import date
+    wc = _wc(M=(1, 8))
+    plan = _plan([("A", 10, "M", 12, "2027-01-10")])
+    s = Settings(start=datetime(2026, 12, 23, 6, 0))   # Wed; 24-26.12 are holidays
+    op = schedule(plan, wc, s).operations.iloc[0]
+    assert op.finish == datetime(2026, 12, 28, 10, 0)   # 8 h on 23.12, 4 h on Mon 28.12
+
+
+def test_capacity_exceptions_from_file():
+    from datetime import date
+    from stremet_scheduler import read_capacity_exceptions, parse_holidays
+    exc = read_capacity_exceptions(SAMPLES / "capacity_exceptions.csv")
+    assert exc[("*", date(2026, 12, 31))] == (8.0, None)
+    assert exc[("LASER", date(2026, 12, 19))] == (8.0, 1.0)
+    assert parse_holidays("24.12.2026, 2027-01-06") == {date(2026, 12, 24), date(2027, 1, 6)}
+
+
+def test_exception_closes_a_day_and_opens_a_saturday():
+    from datetime import date
+    wc = _wc(M=(1, 8))
+    plan = _plan([("A", 10, "M", 12, "2026-12-20")])
+    s = Settings(start=START, exceptions={("M", date(2026, 12, 10)): (0.0, None),      # Thu closed
+                                          ("M", date(2026, 12, 12)): (4.0, None)})     # Sat 4 h
+    op = schedule(plan, wc, s).operations.iloc[0]
+    # Wed 8 h + Fri 4 h -> done Fri 10:00 (Thu closed)
+    assert op.finish == datetime(2026, 12, 11, 10, 0)
+
+
+def test_exception_changes_machine_count():
+    from datetime import date
+    wc = _wc(M=(2, 8))
+    plan = _plan([("A", 10, "M", 8, "2026-12-20"), ("B", 10, "M", 8, "2026-12-20")])
+    s = Settings(start=START, exceptions={("M", date(2026, 12, 9)): (None, 1.0)})   # only one machine on Wed
+    ops = schedule(plan, wc, s).operations.sort_values("finish")
+    assert ops.finish.iloc[0] == datetime(2026, 12, 9, 14, 0)
+    assert ops.finish.iloc[1] == datetime(2026, 12, 10, 14, 0)

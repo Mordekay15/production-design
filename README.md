@@ -18,6 +18,11 @@ exports from **Monitor ERP**. It answers three questions every morning:
      starts only when the order's other parts are done;
    - each work center has as many units as Monitor says (`No. of machines/pers.`), working
      `Basic time` hours from 06:00 on weekdays (16 h = 06–14 + 14–22; 20 h = also unmanned until 02:00);
+   - weekends and holidays are closed (default list: 24–26.12, 1.1, 6.1 and the 2027 Finnish
+     public holidays, editable in the app or with `--holidays`);
+   - per-day **capacity exceptions**, like Monitor's *Poikkeava kapasiteetti*, can change a work
+     center's hours or machine count on a given day, close it, or open a weekend day
+     (see `samples/capacity_exceptions.csv`: `work_center` (`*` = all), `date`, `hours`, `machines`);
    - durations are divided by the availability factor (80% → ×1.25);
    - subcontract steps (`AH-…`) take Monitor's planned lead time;
    - `#` orders (not yet designed) reserve no capacity unless you tick *Also schedule '#' orders*.
@@ -59,7 +64,8 @@ Then install and run (next time: just activate and run):
 ```bash
 pip install -r requirements.txt   # or: pip install -e ".[dev]"
 streamlit run app.py              # planner app: upload the two exports in the sidebar
-stremet-schedule --plan data/plan.xlsx --work-centers data/wc.xlsx --out out/   # command line
+stremet-schedule --plan data/plan.xlsx --work-centers data/wc.xlsx --out out/ \
+    [--exceptions data/exceptions.csv] [--holidays "24.12.2026, 25.12.2026"]   # command line
 pytest                            # tests
 ```
 

@@ -1,0 +1,5 @@
+work_center,date,hours,machines
+*,31.12.2026,8,
+LASER,19.12.2026,8,1
+BRAKE,15.12.2026,,1
+WELD,16.12.2026,0,

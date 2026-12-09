@@ -3,7 +3,7 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
-from . import read_priority_plan, read_work_centers, schedule, Settings
+from . import read_priority_plan, read_work_centers, read_capacity_exceptions, parse_holidays, schedule, Settings
 from .reports import daily_load, kpis, order_summary, work_center_summary
 from .timeline import timeline_html
 
@@ -14,12 +14,18 @@ def main(argv=None):
     p.add_argument("--work-centers", required=True, help="Monitor Work center list export (.xlsx/.csv)")
     p.add_argument("--out", default="out", help="output folder")
     p.add_argument("--start", help="schedule start, e.g. 2026-12-09T10:30 (default: now)")
+    p.add_argument("--exceptions", help="per-day capacity exceptions (.csv/.xlsx): work_center, date, hours, machines")
+    p.add_argument("--holidays", help="replace the holiday list, e.g. '24.12.2026, 25.12.2026'")
     p.add_argument("--include-forecast", action="store_true", help="also schedule '#' orders")
     a = p.parse_args(argv)
 
     s = Settings(include_forecast=a.include_forecast)
     if a.start:
         s.start = datetime.fromisoformat(a.start)
+    if a.exceptions:
+        s.exceptions = read_capacity_exceptions(a.exceptions)
+    if a.holidays is not None:
+        s.holidays = parse_holidays(a.holidays)
     plan, wc = read_priority_plan(a.plan), read_work_centers(a.work_centers)
     res = schedule(plan, wc, s)
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)

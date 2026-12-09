@@ -6,7 +6,8 @@ import plotly.express as px
 import streamlit as st
 import streamlit.components.v1 as components
 
-from stremet_scheduler import read_priority_plan, read_work_centers, schedule, Settings
+from stremet_scheduler import (read_priority_plan, read_work_centers, read_capacity_exceptions, parse_holidays,
+                               schedule, Settings)
 from stremet_scheduler.reports import daily_load, kpis, order_summary, work_center_summary
 from stremet_scheduler.timeline import timeline_html
 
@@ -19,9 +20,14 @@ with st.sidebar:
     st.header("Monitor exports")
     plan_file = st.file_uploader("Priority plan list (.xlsx/.csv)", type=["xlsx", "csv"])
     wc_file = st.file_uploader("Work center list (.xlsx/.csv)", type=["xlsx", "csv"])
+    exc_file = st.file_uploader("Capacity exceptions, optional (.csv/.xlsx)", type=["xlsx", "csv"],
+                                help="Like Monitor's 'Poikkeava kapasiteetti': work_center (* = all), date, hours, machines.")
     st.header("Settings")
     d = st.date_input("Schedule from", datetime.now().date())
     t = st.time_input("Time", time(6, 0))
+    default_holidays = ", ".join(d.strftime("%d.%m.%Y") for d in sorted(Settings().holidays))
+    holidays_text = st.text_area("Holidays (closed for all work centers)", default_holidays,
+                                 help="Comma-separated dates. Weekends are always off unless an exception opens them.")
     include_fc = st.checkbox("Also schedule '#' orders", value=False)
     n_days = st.slider("Days in load view", 5, 40, 20)
 
@@ -31,18 +37,28 @@ if not (plan_file and wc_file):
 
 
 @st.cache_data(show_spinner="Scheduling…")
-def run(plan_bytes, plan_name, wc_bytes, wc_name, start, include_fc, n_days):
+def run(plan_bytes, plan_name, wc_bytes, wc_name, exc_bytes, exc_name, holidays_text, start, include_fc, n_days):
     import io
     pf, wf = io.BytesIO(plan_bytes), io.BytesIO(wc_bytes)
     pf.name, wf.name = plan_name, wc_name
     plan, wc = read_priority_plan(pf), read_work_centers(wf)
-    res = schedule(plan, wc, Settings(start=start, include_forecast=include_fc))
+    s = Settings(start=start, include_forecast=include_fc, holidays=parse_holidays(holidays_text))
+    if exc_bytes:
+        ef = io.BytesIO(exc_bytes); ef.name = exc_name
+        s.exceptions = read_capacity_exceptions(ef)
+    res = schedule(plan, wc, s)
     return (res.operations, daily_load(res, n_days), work_center_summary(res, plan),
             order_summary(res), kpis(res), timeline_html(res))
 
 
-ops, load, wcs, orders, k, timeline = run(plan_file.getvalue(), plan_file.name, wc_file.getvalue(), wc_file.name,
-                                datetime.combine(d, t), include_fc, n_days)
+try:
+    ops, load, wcs, orders, k, timeline = run(
+        plan_file.getvalue(), plan_file.name, wc_file.getvalue(), wc_file.name,
+        exc_file.getvalue() if exc_file else None, exc_file.name if exc_file else None,
+        holidays_text, datetime.combine(d, t), include_fc, n_days)
+except ValueError as err:
+    st.error(str(err))
+    st.stop()
 
 c = st.columns(4)
 c[0].metric("Orders finishing late", k["orders_late"], f"{k['orders_late'] - k['orders_late_in_monitor']:+d} vs Monitor plan",
