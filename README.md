@@ -40,6 +40,20 @@ separate setup times, material/thickness constraints.
 
 ## Run it
 
+Inside the `production-design` folder, create and activate a virtual environment once:
+
+```bash
+# Windows (PowerShell)
+python -m venv .venv
+.venv\Scripts\Activate.ps1        # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+
+# Mac / Linux
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+Then install and run (next time: just activate and run):
+
 ```bash
 pip install -e ".[dev]"
 streamlit run app.py              # planner app: upload the two exports in the sidebar
