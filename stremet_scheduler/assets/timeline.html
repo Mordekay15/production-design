@@ -84,8 +84,9 @@
 const D = __DATA__;
 const NS = "http://www.w3.org/2000/svg";
 const H = 3600e3, DAY = 24 * H, LABEL_W = 190, ROW = 44;
-const ZOOMS = [2, 4, 8, 12, 18, 30, 48, 80, 140, 240, 420, 720, 1200];   // px per hour (1200 = 20 px per minute)
-let zi = 5, pxh = ZOOMS[zi];
+const MINZ = 1, MAXZ = 1500;   // px per hour (1500 = 25 px per minute)
+let pxh = 30;
+const clampZ = (z) => Math.min(MAXZ, Math.max(MINZ, z));
 let viewStart = D.now - 6 * H, wcFilter = "", hit = null, focus = null;  // hit: Set of sub-orders
 
 const $ = (id) => document.getElementById(id);
@@ -145,8 +146,11 @@ function drawBody() {
   const W = width(), R = rows(), viewEnd = viewStart + (W - LABEL_W) / pxh * H;
   bsvg.setAttribute("width", W); bsvg.setAttribute("height", R.length * ROW); bsvg.replaceChildren();
   const rowIndex = {}; R.forEach((u, i) => (rowIndex[u.id] = i));
+  // only rows in view (plus a margin) are drawn, so scrolling and zooming stay fast
+  const r0 = Math.max(0, Math.floor(body.scrollTop / ROW) - 3), r1 = Math.min(R.length, Math.ceil((body.scrollTop + body.clientHeight) / ROW) + 3);
   const step = tickStep() * H;
   R.forEach((u, i) => {
+    if (i < r0 || i >= r1) return;
     const y = i * ROW;
     el("rect", { x: LABEL_W, y: y + 2, width: W - LABEL_W, height: ROW - 4, fill: "#f3f4f6" }, bsvg);
     for (const [a, b] of D.shifts[u.id] || []) {
@@ -159,6 +163,7 @@ function drawBody() {
     el("line", { x1: x(t), x2: x(t), y1: 0, y2: R.length * ROW, stroke: t % DAY === 0 ? "#c7cbd1" : "rgba(0,0,0,.05)" }, bsvg);
   const hitSet = hit ? new Set([...hit].flatMap((o) => (byOrder[o] || []).map((j) => j.i))) : null;
   R.forEach((u, i) => {
+    if (i < r0 || i >= r1) return;
     const y = i * ROW;
     for (const j of byUnit[u.id] || []) {
       if (j.e < viewStart || j.s > viewEnd) continue;
@@ -202,38 +207,77 @@ function drawBody() {
   el("rect", { x: 0, y: 0, width: LABEL_W, height: R.length * ROW, fill: "#fff" }, bsvg);
   el("line", { x1: LABEL_W, x2: LABEL_W, y1: 0, y2: R.length * ROW, stroke: "#e5e7eb" }, bsvg);
   R.forEach((u, i) => {
+    if (i < r0 || i >= r1) return;
     const y = i * ROW, hasHit = hit && (byUnit[u.id] || []).some((j) => hit.has(j.o));
     el("text", { x: 10, y: y + 20, class: "lbl", "font-weight": hasHit ? 700 : 400 }, bsvg, u.id);
     el("text", { x: 10, y: y + 34, class: "lbl2" }, bsvg, u.wc_name.length > 30 ? u.wc_name.slice(0, 29) + "…" : u.wc_name);
   });
 }
 
-function draw() { $("date").value = new Date(viewStart).toISOString().slice(0, 10); drawHeader(); drawBody(); }
+let raf = 0, anim = null;
+function draw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
+function stopAnim() { if (anim) { cancelAnimationFrame(anim.id); anim = null; } }
+// Smoothly move to a view: time eases, zoom eases in log space so it feels even.
+function animateTo(vs, z, ms = 260) {
+  stopAnim(); z = clampZ(z);
+  const v0 = viewStart, z0 = Math.log(pxh), z1 = Math.log(z), t0 = performance.now();
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+    viewStart = v0 + (vs - v0) * e; pxh = Math.exp(z0 + (z1 - z0) * e); render();
+    anim = k < 1 ? { id: requestAnimationFrame(step) } : null;
+  };
+  anim = { id: requestAnimationFrame(step) };
+}
+function render() { $("date").value = new Date(viewStart).toISOString().slice(0, 10); drawHeader(); drawBody(); }
 
 // ----- navigation
-const shift = (ms) => { viewStart += ms; draw(); };
+const viewW = () => width() - LABEL_W;
+const shift = (ms) => animateTo(viewStart + ms, pxh);
 $("dayB").onclick = () => shift(-DAY); $("dayF").onclick = () => shift(DAY);
 $("wkB").onclick = () => shift(-7 * DAY); $("wkF").onclick = () => shift(7 * DAY);
-$("today").onclick = () => { viewStart = D.now - 6 * H; draw(); };
-$("date").onchange = (e) => { const t = Date.parse(e.target.value + "T00:00:00Z"); if (!isNaN(t)) { viewStart = t; draw(); } };
-$("wc").onchange = (e) => { wcFilter = e.target.value; draw(); };
-function zoom(dir, anchorX) {
-  const nz = Math.min(ZOOMS.length - 1, Math.max(0, zi + dir)); if (nz === zi) return;
-  const ax = anchorX ?? (LABEL_W + (width() - LABEL_W) / 2), t = viewStart + (ax - LABEL_W) / pxh * H;
-  zi = nz; pxh = ZOOMS[zi]; viewStart = t - (ax - LABEL_W) / pxh * H; draw();
+$("today").onclick = () => animateTo(D.now - 6 * H, pxh);
+$("date").onchange = (e) => { const t = Date.parse(e.target.value + "T00:00:00Z"); if (!isNaN(t)) animateTo(t, pxh); };
+$("wc").onchange = (e) => { wcFilter = e.target.value; body.scrollTop = 0; draw(); };
+body.addEventListener("scroll", draw, { passive: true });
+// zoom by a factor, keeping the time under anchorX in place
+function zoomBy(f, anchorX, smooth) {
+  const ax = anchorX ?? (LABEL_W + viewW() / 2), t = viewStart + (ax - LABEL_W) / pxh * H, z = clampZ(pxh * f);
+  const vs = t - (ax - LABEL_W) / z * H;
+  if (smooth) animateTo(vs, z, 220); else { stopAnim(); pxh = z; viewStart = vs; draw(); }
 }
-$("zIn").onclick = () => zoom(1); $("zOut").onclick = () => zoom(-1);
+$("zIn").onclick = () => zoomBy(1.6, null, true); $("zOut").onclick = () => zoomBy(1 / 1.6, null, true);
 body.addEventListener("wheel", (e) => {
-  if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1 : -1, e.offsetX); }
-  else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); shift(((e.deltaX || e.deltaY) / pxh) * H); }
+  const ax = e.clientX - body.getBoundingClientRect().left;
+  if (e.ctrlKey || e.metaKey) {           // Ctrl+wheel or trackpad pinch: continuous zoom at the pointer
+    e.preventDefault(); zoomBy(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0022)), ax, false);
+  } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {   // Shift+wheel or trackpad swipe: pan
+    e.preventDefault(); stopAnim(); const d = e.deltaX || e.deltaY;
+    viewStart += (d * (e.deltaMode ? 16 : 1)) / pxh * H; draw();
+  }
 }, { passive: false });
-let drag = null;
-body.addEventListener("mousedown", (e) => { drag = { x: e.clientX, v: viewStart, moved: false }; body.classList.add("drag"); });
+// drag to pan, with momentum when let go
+let drag = null, glide = 0;
+body.addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return; stopAnim(); cancelAnimationFrame(glide);
+  drag = { x: e.clientX, v: viewStart, moved: false, lx: e.clientX, lt: performance.now(), vel: 0 }; body.classList.add("drag");
+});
 window.addEventListener("mousemove", (e) => {
   if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) drag.moved = true;
+  const now = performance.now(), dt = Math.max(1, now - drag.lt);
+  drag.vel = 0.8 * ((e.clientX - drag.lx) / dt) + 0.2 * drag.vel; drag.lx = e.clientX; drag.lt = now;
   viewStart = drag.v - dx / pxh * H; draw();
 });
-window.addEventListener("mouseup", () => { body.classList.remove("drag"); setTimeout(() => (drag = null), 0); });
+window.addEventListener("mouseup", () => {
+  if (!drag) return; body.classList.remove("drag");
+  let v = drag.moved && performance.now() - drag.lt < 80 ? drag.vel : 0, last = performance.now();
+  const coast = (now) => {
+    const dt = now - last; last = now; v *= Math.pow(0.994, dt);
+    viewStart -= (v * dt) / pxh * H; render();
+    if (Math.abs(v) > 0.02) glide = requestAnimationFrame(coast);
+  };
+  if (Math.abs(v) > 0.1) glide = requestAnimationFrame(coast);
+  setTimeout(() => (drag = null), 0);
+});
 
 // ----- search and order panel
 const baseOf = (o) => { const m = /^(.+)-\d+$/.exec(o); return m ? m[1] : o; };
@@ -251,10 +295,9 @@ function showJobs(subs, scroll = true) {
   if (!js.length) return;
   if (wcFilter && !js.some((j) => j.wc === wcFilter)) { wcFilter = ""; $("wc").value = ""; }
   const first = Math.min(...js.map((j) => j.s)), last = Math.max(...js.map((j) => j.e));
-  const span = Math.max(1, (last - first) / H), fit = ZOOMS.filter((z) => span * z <= (width() - LABEL_W) * 0.85);
-  zi = fit.length ? ZOOMS.indexOf(fit[fit.length - 1]) : 0; pxh = ZOOMS[zi];
-  viewStart = first - Math.min(2 * H, 60 / pxh * H);
-  draw();
+  const free = viewW() - Math.min(600, window.innerWidth * 0.92) > 300 ? viewW() - Math.min(600, window.innerWidth * 0.92) : viewW();  // room left of the order panel
+  const span = Math.max(1, (last - first) / H), z = clampZ(free * 0.85 / span);
+  animateTo(first - (viewW() * 0.06) / z * H, z, 320);
   if (scroll) { const R = rows(), idx = R.findIndex((u) => js.some((j) => j.u === u.id)); if (idx >= 0) body.scrollTop = Math.max(0, idx * ROW - ROW); }
 }
 function search(q, opts = {}) {
@@ -310,8 +353,8 @@ const d3sum = (a) => a.reduce((s, v) => s + (v || 0), 0);
 function jumpTo(j) {
   const R = rows(), idx = R.findIndex((u) => u.id === j.u);
   if (idx < 0) { wcFilter = ""; $("wc").value = ""; }
-  zi = Math.max(zi, ZOOMS.indexOf(48)); pxh = ZOOMS[zi];
-  viewStart = j.s - ((width() - LABEL_W) * 0.3) / pxh * H; draw();
+  const z = Math.max(pxh, 48);
+  animateTo(j.s - (viewW() * 0.3) / z * H, z, 320);
   const i2 = rows().findIndex((u) => u.id === j.u); if (i2 >= 0) body.scrollTop = Math.max(0, i2 * ROW - 2 * ROW);
 }
 
@@ -335,7 +378,7 @@ bsvg.addEventListener("click", (e) => { const g = e.target.closest(".job"); if (
 
 function fitHeight() { body.style.maxHeight = (window.innerHeight - body.getBoundingClientRect().top - 4) + "px"; }
 window.addEventListener("resize", () => { fitHeight(); draw(); });
-fitHeight(); draw();
+fitHeight(); render();
 </script>
 </body>
 </html>

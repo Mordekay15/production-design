@@ -30,7 +30,7 @@ jobs have a red outline and a red line marks the schedule start.
 
 - **Search by order number** (or click a job): the order's operations turn orange, the rest
   fade, and a line shows the path through the machines step by step.
-- Navigate with « ‹ date › », **Now**, drag to scroll, **−/+** or Ctrl+wheel to zoom, and
+- Navigate with « ‹ date › », **Now**, drag to scroll (with momentum), **−/+**, Ctrl+wheel or trackpad pinch for smooth zoom from weeks down to minutes, and
   filter to one workstation.
 - The same view is saved as a standalone `out/timeline.html` by the command line, and can be
   downloaded from the app, so it can be opened in any browser without Python.

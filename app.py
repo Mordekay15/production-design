@@ -67,7 +67,7 @@ with tab_load:
 
 with tab_gantt:
     st.caption("One row per machine. Green = working time. Search an order number (or click a job) to "
-               "highlight its operations and the path through the machines. Drag to scroll, Ctrl+wheel to zoom.")
+               "highlight its operations and the path through the machines. Drag to scroll (it glides when you let go), Ctrl+wheel or pinch to zoom smoothly.")
     components.html(timeline, height=780, scrolling=False)
     st.download_button("Download timeline (HTML)", timeline.encode(), "timeline.html", "text/html")
 
