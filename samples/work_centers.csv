@@ -1,0 +1,6 @@
+Work center,Name,No. of machines/pers.,Avail. factor,Basic time
+LASER,Fibre lasers (sample),2,80,16
+BRAKE,Press brakes (sample),3,80,16
+ROBOT,Robot bending cell (sample),1,80,20
+WELD,Welding (sample),1,80,8
+OLD,Retired machine (sample),1,0.01,0.01

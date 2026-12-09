@@ -1,0 +1,106 @@
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from stremet_scheduler import read_priority_plan, read_work_centers, schedule, Settings
+from stremet_scheduler.reports import daily_load, kpis
+
+SAMPLES = Path(__file__).parent.parent / "samples"
+START = datetime(2026, 12, 9, 6, 0)  # a Wednesday
+
+
+@pytest.fixture
+def wc():
+    return read_work_centers(SAMPLES / "work_centers.csv")
+
+
+@pytest.fixture
+def plan():
+    return read_priority_plan(SAMPLES / "priority_plan.csv")
+
+
+def _wc(**centers):
+    return pd.DataFrame([dict(code=c, name=c, units=u, avail_pct=100, hours_per_day=h, active=True,
+                              effective_hours_per_day=u * h) for c, (u, h) in centers.items()]).set_index("code")
+
+
+def _plan(rows):
+    df = pd.DataFrame(rows, columns=["order", "op", "work_center", "remaining_hours", "planned_finish"])
+    df["planned_finish"] = pd.to_datetime(df.planned_finish)
+    df["planned_start"] = df.planned_finish
+    df["type"], df["op_status"], df["monitor_diff"] = "Machine", None, 0
+    df["forecast"] = df.order.str.startswith("#")
+    return df
+
+
+def test_import_flags_forecast_and_inactive(wc, plan):
+    assert not wc.loc["OLD", "active"]
+    assert wc.loc["LASER", "effective_hours_per_day"] == pytest.approx(25.6)
+    assert plan.forecast.sum() == 1
+
+
+def test_forecast_orders_reserve_no_capacity_by_default(wc, plan):
+    assert "#9001" not in set(schedule(plan, wc, Settings(start=START)).operations.order)
+    assert "#9001" in set(schedule(plan, wc, Settings(start=START, include_forecast=True)).operations.order)
+
+
+def test_operations_follow_routing_order(wc, plan):
+    ops = schedule(plan, wc, Settings(start=START)).operations.set_index(["order", "op"])
+    for o in ops.index.get_level_values(0).unique():
+        steps = ops.loc[o].sort_index()
+        assert (steps.start.values[1:] >= steps.finish.values[:-1]).all()
+
+
+def test_single_machine_never_runs_two_jobs_at_once():
+    wc = _wc(M=(1, 16))
+    plan = _plan([("A", 10, "M", 5, "2026-12-10"), ("B", 10, "M", 5, "2026-12-10")])
+    ops = schedule(plan, wc, Settings(start=START)).operations.sort_values("start")
+    assert ops.start.iloc[1] >= ops.finish.iloc[0]
+
+
+def test_parallel_machines_share_work():
+    wc = _wc(M=(2, 16))
+    plan = _plan([("A", 10, "M", 5, "2026-12-10"), ("B", 10, "M", 5, "2026-12-10")])
+    ops = schedule(plan, wc, Settings(start=START)).operations
+    assert ops.unit.nunique() == 2 and (ops.start == START).all()
+
+
+def test_late_orders_go_first():
+    wc = _wc(M=(1, 16))
+    plan = _plan([("LATER", 10, "M", 4, "2026-12-20"), ("URGENT", 10, "M", 4, "2026-12-01")])
+    ops = schedule(plan, wc, Settings(start=START)).operations.set_index("order")
+    assert ops.loc["URGENT", "start"] < ops.loc["LATER", "start"]
+
+
+def test_long_job_continues_next_shift_and_skips_weekend():
+    wc = _wc(M=(1, 8))  # 06-14 only
+    plan = _plan([("A", 10, "M", 20, "2026-12-20")])  # Wed 8 h, Thu 8 h, Fri 4 h
+    op = schedule(plan, wc, Settings(start=START)).operations.iloc[0]
+    assert op.finish == datetime(2026, 12, 11, 10, 0)
+    plan = _plan([("A", 10, "M", 28, "2026-12-20")])  # spills over the weekend to Monday
+    op = schedule(plan, wc, Settings(start=START)).operations.iloc[0]
+    assert op.finish == datetime(2026, 12, 14, 10, 0)
+
+
+def test_twenty_hour_centres_run_unmanned_after_22():
+    wc = _wc(R=(1, 20))
+    plan = _plan([("A", 10, "R", 19, "2026-12-20")])
+    op = schedule(plan, wc, Settings(start=START)).operations.iloc[0]
+    assert op.finish == datetime(2026, 12, 10, 1, 0)
+
+
+def test_availability_factor_stretches_duration():
+    wc = _wc(M=(1, 16)); wc["avail_pct"] = 80
+    plan = _plan([("A", 10, "M", 8, "2026-12-20")])
+    op = schedule(plan, wc, Settings(start=START)).operations.iloc[0]
+    assert op.finish == datetime(2026, 12, 9, 16, 0)  # 8 h / 0.8 = 10 h
+
+
+def test_reports_run_on_sample(wc, plan):
+    res = schedule(plan, wc, Settings(start=START))
+    k = kpis(res)
+    assert k["orders"] == 3 and k["orders_past_due_now"] == 0
+    load = daily_load(res, 5)
+    assert load.load_pct.between(0, 100).all()
