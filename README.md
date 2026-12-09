@@ -55,7 +55,7 @@ source .venv/bin/activate
 Then install and run (next time: just activate and run):
 
 ```bash
-pip install -e ".[dev]"
+pip install -r requirements.txt   # or: pip install -e ".[dev]"
 streamlit run app.py              # planner app: upload the two exports in the sidebar
 stremet-schedule --plan data/plan.xlsx --work-centers data/wc.xlsx --out out/   # command line
 pytest                            # tests
