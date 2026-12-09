@@ -137,3 +137,19 @@ def test_order_panel_groups_sub_orders():
     plan = _plan([("M1-10", 10, "M", 1, "2026-12-20"), ("M1-20", 10, "M", 2, "2026-12-20"), ("M2-10", 10, "M", 1, "2026-12-20")])
     data = timeline_data(schedule(plan, wc, Settings(start=START)))
     assert sorted(r["o"] for r in data["orders"]["M1"]) == ["M1-10", "M1-20"]
+
+
+def test_parts_of_one_order_run_in_parallel_and_assembly_waits():
+    wc = _wc(CUT=(2, 16), ASM=(1, 16))
+    plan = _plan([("A-1", 10, "CUT", 2, "2026-12-20"), ("A-1", 20, "CUT", 1, "2026-12-20"),
+                  ("A-1", 10, "CUT", 3, "2026-12-20"), ("A-1", 10, "ASM", 4, "2026-12-20")])
+    plan["part"] = ["P1", "P1", "P2", "ASSY"]
+    s = Settings(start=START, first_step_work_centers=("CUT",))
+    ops = schedule(plan, wc, s).operations.set_index(["part", "op"])
+    # two different parts start at the same time on two cutting machines: that is fine
+    assert ops.loc[("P1", 10), "start"] == ops.loc[("P2", 10), "start"] == START
+    # the same part's next step waits for its previous step
+    assert ops.loc[("P1", 20), "start"] >= ops.loc[("P1", 10), "finish"]
+    # the assembly starts only when all parts are finished
+    assert ops.loc[("ASSY", 10), "assembly"]
+    assert ops.loc[("ASSY", 10), "start"] >= max(ops.loc[("P1", 20), "finish"], ops.loc[("P2", 10), "finish"])

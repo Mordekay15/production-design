@@ -2,7 +2,9 @@
 
 Rules (agreed 9.12.2026):
 1. Orders already started go first, then orders by earliest planned finish (late first).
-2. An operation starts only after the order's earlier operations are finished.
+2. An operation starts only after the same part's earlier operations are finished. In an order
+   with several parts, the assembly (a part whose routing starts at op 10 outside cutting) starts
+   only after all the order's other parts are finished.
 3. Each operation goes to the unit of its work centre where it finishes first.
 4. Work centres with more than 16 h per day keep running unmanned after the evening shift.
 5. '#' orders (not designed yet) reserve no capacity unless Settings.include_forecast is set.
@@ -39,20 +41,39 @@ def build_units(work_centers: pd.DataFrame, s: Settings) -> dict[str, list[Unit]
     return units
 
 
+def _assembly_flags(ops: pd.DataFrame, s: Settings) -> pd.Series:
+    """True for the operations of a part that is the assembly of a multi-part order."""
+    parts = ops.groupby("order")["part"].transform("nunique")
+    first = ops.sort_values("op").groupby(["order", "part"]).agg(first_op=("op", "first"), first_wc=("work_center", "first"))
+    is_asm = (first.first_op == 10) & ~first.first_wc.isin(s.first_step_work_centers)
+    flag = pd.Series([is_asm.get((o, p), False) for o, p in zip(ops["order"], ops["part"])], index=ops.index)
+    return flag & (parts > 1)
+
+
 def schedule(plan: pd.DataFrame, work_centers: pd.DataFrame, s: Settings | None = None) -> ScheduleResult:
     s = s or Settings()
     units = build_units(work_centers, s)
     ops = plan if s.include_forecast else plan[~plan.forecast]
     ops = ops.copy()
+    if "part" not in ops.columns:
+        ops["part"] = ""
+    ops["part"] = ops["part"].fillna("").astype(str)
     ops["order_due"] = ops.groupby("order")["planned_finish"].transform("max")
     ops["order_started"] = ops.groupby("order")["op_status"].transform(lambda x: x.eq("Started").any())
-    ops = ops.sort_values(["order_started", "order_due", "order", "op"], ascending=[False, True, True, True])
+    ops["assembly"] = _assembly_flags(ops, s)
+    # Within an order the parts go first, the assembly after them.
+    ops = ops.sort_values(["order_started", "order_due", "order", "assembly", "part", "op"],
+                          ascending=[False, True, True, True, True, True])
 
-    finished: dict[str, dict[int, object]] = {}
+    finished: dict[tuple, dict[int, object]] = {}      # (order, part) -> {op: finish}
+    parts_done: dict[str, object] = {}                # order -> latest finish of its non-assembly parts
     rows = []
     for r in ops.itertuples(index=False):
-        prev = finished.setdefault(r.order, {})
+        key = (r.order, r.part)
+        prev = finished.setdefault(key, {})
         ready = max([s.start] + [t for op, t in prev.items() if op < r.op])
+        if r.assembly and not prev:
+            ready = max(ready, parts_done.get(r.order, s.start))
         code = r.work_center
         if r.type == "Subcontract" or code not in units:
             if pd.notna(r.planned_start) and pd.notna(r.planned_finish):
@@ -75,7 +96,9 @@ def schedule(plan: pd.DataFrame, work_centers: pd.DataFrame, s: Settings | None 
             u.book(w, dur)
             start, unit = u.to_time(w), u.name
         prev[r.op] = max(prev.get(r.op, s.start), end)
-        rows.append(dict(order=r.order, part=getattr(r, "part", None), part_name=getattr(r, "part_name", None),
+        if not r.assembly:
+            parts_done[r.order] = max(parts_done.get(r.order, s.start), end)
+        rows.append(dict(order=r.order, part=r.part, assembly=bool(r.assembly), part_name=getattr(r, "part_name", None),
                          op=r.op, work_center=code, unit=unit, type=r.type, forecast=r.forecast,
                          hours=round(float(r.remaining_hours), 3), qty=getattr(r, "remaining_qty", None), status=r.op_status,
                          start=start, finish=end,

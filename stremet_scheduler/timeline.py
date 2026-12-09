@@ -49,7 +49,7 @@ def timeline_data(res: ScheduleResult) -> dict:
         # A job that runs over a break is drawn as separate pieces inside the working time.
         segs = [[_ms(max(a, r.start)), _ms(min(b, r.finish))] for a, b in ivs[r.unit] if a < r.finish and b > r.start]
         jobs.append(dict(u=r.unit, s=_ms(r.start), e=_ms(r.finish), sg=segs or [[_ms(r.start), _ms(r.finish)]],
-                         o=str(r.order), op=int(r.op), h=round(float(r.hours), 2), wc=r.work_center,
+                         o=str(r.order), pt=str(r.part or ""), a=bool(r.assembly), op=int(r.op), h=round(float(r.hours), 2), wc=r.work_center,
                          p=str(r.part_name or r.part or ""),
                          pf=_ms(r.planned_finish) if pd.notna(r.planned_finish) else None,
                          late=float(r.late_days or 0), fc=bool(r.forecast)))
@@ -60,7 +60,7 @@ def timeline_data(res: ScheduleResult) -> dict:
     orders = {}
     for r in ops.sort_values(["order", "op", "start"]).itertuples(index=False):
         orders.setdefault(base_order(str(r.order)), []).append(dict(
-            o=str(r.order), part=str(r.part or ""), p=str(r.part_name or ""), op=int(r.op), wc=r.work_center,
+            o=str(r.order), part=str(r.part or ""), a=bool(r.assembly), p=str(r.part_name or ""), op=int(r.op), wc=r.work_center,
             u=r.unit, h=round(float(r.hours), 2), q=_num(r.qty), st=None if pd.isna(r.status) else str(r.status),
             s=_ms(r.start), e=_ms(r.finish), pf=_ms(r.planned_finish) if pd.notna(r.planned_finish) else None,
             late=float(r.late_days or 0), fc=bool(r.forecast)))

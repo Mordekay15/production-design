@@ -13,7 +13,9 @@ exports from **Monitor ERP**. It answers three questions every morning:
    **Work center list** (machines/people, hours per day and availability factor).
 2. The scheduler places every operation of every firm order on a real machine unit:
    - orders already started go first, then orders by earliest planned finish (**late first**);
-   - an operation waits for the order's earlier operations (routing order);
+   - an operation waits for the same part's earlier operations (routing order); different parts of
+     one order run in parallel, and the assembly part (routing starting at op 10 outside cutting)
+     starts only when the order's other parts are done;
    - each work center has as many units as Monitor says (`No. of machines/pers.`), working
      `Basic time` hours from 06:00 on weekdays (16 h = 06–14 + 14–22; 20 h = also unmanned until 02:00);
    - durations are divided by the availability factor (80% → ×1.25);

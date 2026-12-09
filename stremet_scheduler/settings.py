@@ -20,6 +20,10 @@ class Settings:
     horizon_days: int = 180
     include_forecast: bool = False  # schedule "#" orders (not yet designed) too
     default_subcontract_days: int = 7
+    # Work centres where a part's routing normally begins (cutting / punching). In an order with
+    # several parts, a part whose remaining routing starts at op 10 somewhere else (assembly,
+    # welding, a partner) is treated as the assembly and waits until the order's other parts are done.
+    first_step_work_centers: tuple[str, ...] = ("LASERIT", "COMBI", "SBE6", "EMZ3610", "E5X", "E525", "A520", "A420", "SAHA")
     # Order of machine rows in the timeline, following the flow of work through the plant.
     # Work centres not listed here are added after these, ordered by their typical routing step.
     row_order: tuple[str, ...] = (

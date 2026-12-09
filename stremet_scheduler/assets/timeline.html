@@ -187,20 +187,23 @@ function drawBody() {
       }
     }
   });
-  if (hit) {  // routing path: end of each step to the start of the next one
+  if (hit) {  // routing path: each part step by step, then every part into its assembly
+    const link = (a, c) => {
+      if (rowIndex[a.u] == null || rowIndex[c.u] == null) return;
+      const xa = x(a.e), ya = rowIndex[a.u] * ROW + ROW / 2, xb = x(c.s), yb = rowIndex[c.u] * ROW + ROW / 2;
+      const dx = Math.max(30, Math.abs(xb - xa) / 2);
+      el("path", { d: `M${xa},${ya} C${xa + dx},${ya} ${xb - dx},${yb} ${xb},${yb}`, fill: "none", stroke: "#9f1239", "stroke-width": 2.2 }, bsvg);
+    };
     for (const ho of hit) {
-    const steps = (byOrder[ho] || []).filter((j) => rowIndex[j.u] != null).sort((a, b) => a.op - b.op || a.s - b.s);
-    for (let k = 0; k + 1 < steps.length; k++) {
-      const a = steps[k], b = steps[k + 1];
-      if (b.op === a.op) continue;
-      const nxt = steps.filter((s) => s.op === b.op);
-      for (const c of nxt) {
-        const xa = x(a.e), ya = rowIndex[a.u] * ROW + ROW / 2, xb = x(c.s), yb = rowIndex[c.u] * ROW + ROW / 2;
-        const dx = Math.max(30, Math.abs(xb - xa) / 2);
-        el("path", { d: `M${xa},${ya} C${xa + dx},${ya} ${xb - dx},${yb} ${xb},${yb}`, fill: "none", stroke: "#9f1239", "stroke-width": 2.2 }, bsvg);
+      const js = byOrder[ho] || [], parts = {};
+      js.forEach((j) => (parts[j.pt] ||= []).push(j));
+      const ends = [], asmStarts = [];
+      for (const pt in parts) {
+        const steps = parts[pt].sort((a, b) => a.op - b.op || a.s - b.s);
+        for (let k = 0; k + 1 < steps.length; k++) if (steps[k + 1].op !== steps[k].op) link(steps[k], steps[k + 1]);
+        if (steps[0].a) asmStarts.push(steps[0]); else ends.push(steps[steps.length - 1]);
       }
-      k += nxt.length - 1;
-    }
+      for (const c of asmStarts) for (const a of ends) link(a, c);
     }
   }
   if (D.now >= viewStart && D.now <= viewEnd) el("line", { x1: x(D.now), x2: x(D.now), y1: 0, y2: R.length * ROW, stroke: "#ef4444", "stroke-width": 1.5 }, bsvg);
@@ -313,7 +316,7 @@ function search(q, opts = {}) {
   $("info").append("Order ", b, `: ${mine.length} operation${mine.length > 1 ? "s" : ""}, ${fmtDT(first)} → ${fmtDT(last)}`,
     due ? ` · planned finish ${fmtD(due)}` : "", late > 0 ? ` · ${late.toFixed(1)} days late` : " · on time");
   if (!opts.keepView) showJobs(r.subs); else draw();
-  openPanel(r.base, r.subs.size === 1 ? [...r.subs][0] : null);
+  openPanel(r.base, r.subs.size === 1 ? [...r.subs][0] : null); scrollPanelToActive();
 }
 function clearSearch() { hit = null; focus = null; $("q").value = ""; $("info").textContent = ""; $("panel").hidden = true; draw(); }
 $("qGo").onclick = () => search($("q").value);
@@ -326,15 +329,18 @@ function openPanel(base, activeSub) {
   const mk = (tag, cls, text, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; (parent || P).appendChild(e); return e; };
   const x = mk("button", "x", "✕"); x.title = "Close"; x.onclick = () => { P.hidden = true; };
   mk("h2", null, `Order ${base}`);
-  const subs = [...new Set(rs.map((r) => r.o))];
+  const subs = [...new Set(rs.map((r) => r.o + "\u0000" + r.part))];
   const due = Math.max(0, ...rs.map((r) => r.pf || 0)), fin = Math.max(...rs.map((r) => r.e)), late = Math.max(0, ...rs.map((r) => r.late));
   mk("div", "sum", `${subs.length} part${subs.length > 1 ? "s" : ""} · ${rs.length} operations · ${d3sum(rs.map((r) => r.h)).toFixed(1)} h of work` +
     ` · scheduled finish ${fmtDT(fin)}` + (due ? ` · planned ${fmtD(due)}` : "") + (late > 0 ? ` · ${late.toFixed(1)} days late` : " · on time"));
-  for (const so of subs) {
-    const ops = rs.filter((r) => r.o === so), r0 = ops[0], sl = Math.max(0, ...ops.map((r) => r.late));
+  subs.sort((a, b) => { const ra = rs.find((r) => r.o + "\u0000" + r.part === a), rb = rs.find((r) => r.o + "\u0000" + r.part === b);
+    return ra.o.localeCompare(rb.o) || (ra.a - rb.a) || ra.part.localeCompare(rb.part); });
+  for (const key of subs) {
+    const ops = rs.filter((r) => r.o + "\u0000" + r.part === key), r0 = ops[0], so = r0.o, sl = Math.max(0, ...ops.map((r) => r.late));
     const box = mk("div", "sub" + (so === activeSub ? " on" : ""));
     const hd = mk("div", "hd", null, box); hd.title = "Show this part's operations on the timeline";
     mk("b", null, so, hd);
+    if (r0.a) mk("span", "badge fc", "assembly – starts when the parts are done", hd);
     mk("span", "badge " + (r0.fc ? "fc" : sl > 0 ? "late" : "ok"), r0.fc ? "forecast" : sl > 0 ? `${sl.toFixed(1)} d late` : "on time", hd);
     mk("div", "pn", [r0.part, r0.p].filter(Boolean).join(" · ") + (r0.q ? ` · ${Math.round(r0.q).toLocaleString("fi-FI")} pcs` : ""), hd);
     hd.onclick = () => search(so);
@@ -349,6 +355,7 @@ function openPanel(base, activeSub) {
     }
   }
 }
+function scrollPanelToActive() { const on = $("panel").querySelector(".sub.on"); if (on) $("panel").scrollTop = on.offsetTop - 60; }
 const d3sum = (a) => a.reduce((s, v) => s + (v || 0), 0);
 function jumpTo(j) {
   const R = rows(), idx = R.findIndex((u) => u.id === j.u);
