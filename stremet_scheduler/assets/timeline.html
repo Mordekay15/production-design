@@ -140,14 +140,23 @@ function drawBody() {
     const y = i * ROW;
     for (const j of byUnit[u.id] || []) {
       if (j.e < viewStart || j.s > viewEnd) continue;
-      const x0 = Math.max(LABEL_W, x(j.s)), x1 = Math.min(W + 4, x(j.e)), w = Math.max(2, x1 - x0);
       const on = hitSet && hitSet.has(j.i);
       const g = el("g", { class: "job", "data-i": j.i, opacity: hitSet && !on ? 0.35 : 1 }, bsvg);
-      el("rect", { x: x0 + 0.5, y: y + 7, width: Math.max(1, w - 1), height: ROW - 14, rx: 3,
-                   fill: on ? "#ff7a1a" : (j.fc ? "#8a94a3" : "#3f4854"),
-                   stroke: on ? "#c2410c" : (j.late > 0 ? "#dc2626" : "none"), "stroke-width": on || j.late > 0 ? 2 : 0 }, g);
-      const label = `${j.o}/${j.op} (${j.h.toFixed(2)}h)`, room = Math.floor((w - 10) / 6.6);
-      if (room >= 3) el("text", { x: x0 + 6, y: y + ROW / 2 + 4 }, g, label.length > room ? label.slice(0, room - 1) + "…" : label);
+      const fill = on ? "#ff7a1a" : (j.fc ? "#8a94a3" : "#3f4854");
+      const segs = j.sg.map(([a, b]) => [Math.max(LABEL_W, x(a)), Math.min(W + 4, x(b))]).filter(([a, b]) => b > LABEL_W && a < W + 4);
+      if (segs.length > 1)  // dotted link across the break, so the pieces read as one job
+        el("line", { x1: segs[0][1], x2: segs[segs.length - 1][0], y1: y + ROW / 2, y2: y + ROW / 2, stroke: fill, "stroke-width": 2, "stroke-dasharray": "2 3" }, g);
+      let best = null;
+      for (const [x0, x1] of segs) {
+        const w = Math.max(2, x1 - x0);
+        el("rect", { x: x0 + 0.5, y: y + 7, width: Math.max(1, w - 1), height: ROW - 14, rx: 3, fill,
+                     stroke: on ? "#c2410c" : (j.late > 0 ? "#dc2626" : "none"), "stroke-width": on || j.late > 0 ? 2 : 0 }, g);
+        if (!best || w > best[1] - best[0] + 40) best = [x0, x0 + w];
+      }
+      if (best) {
+        const w = best[1] - best[0], label = `${j.o}/${j.op} (${j.h.toFixed(2)}h)`, room = Math.floor((w - 10) / 6.6);
+        if (room >= 3) el("text", { x: best[0] + 6, y: y + ROW / 2 + 4 }, g, label.length > room ? label.slice(0, room - 1) + "…" : label);
+      }
     }
   });
   if (hit) {  // routing path: end of each step to the start of the next one

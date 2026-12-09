@@ -117,3 +117,14 @@ def test_timeline_rows_follow_flow_and_include_all_jobs(wc, plan):
     assert {j["o"] for j in data["subcontract"]} == {"S1002"}
     html = timeline_html(res)
     assert "__DATA__" not in html and "S1001" in html
+
+
+def test_timeline_bars_stay_inside_working_time():
+    from stremet_scheduler.timeline import timeline_data
+    wc = _wc(M=(1, 8))
+    plan = _plan([("A", 10, "M", 12, "2026-12-20")])  # 8 h today, 4 h tomorrow
+    data = timeline_data(schedule(plan, wc, Settings(start=START)))
+    shifts = data["shifts"]["M-1"]
+    segs = data["jobs"][0]["sg"]
+    assert len(segs) == 2
+    assert all(any(a <= s and e <= b for a, b in shifts) for s, e in segs)
